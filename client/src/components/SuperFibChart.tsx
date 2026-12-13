@@ -30,6 +30,8 @@ import {
   RefreshCw,
   Crosshair,
   BarChart2,
+  Code2,
+  Check,
 } from 'lucide-react';
 import {
   DensityProfile,
@@ -51,6 +53,7 @@ import {
   type UserHLine,
 } from './SuperFibPrimitive';
 import { apiChartBars } from '../api/clientApi';
+import { generateTradingViewPineScript } from '../utils/pineGenerator';
 
 type ChartTimeframe = '15m' | '1h' | '4h' | '1d' | '1wk' | '1mo';
 type ActiveTool = 'cursor' | 'measure' | 'hline';
@@ -170,6 +173,35 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   const [hoveredLevel, setHoveredLevel] = useState<SuperFibLevel | null>(null);
   const [userLines, setUserLines] = useState<UserHLine[]>([]);
   const [measure, setMeasure] = useState<MeasureState | null>(null);
+  const [pineCopied, setPineCopied] = useState<boolean>(false);
+
+  const handleCopyPineScript = async () => {
+    const asOfDate =
+      bars.length > 0 ? bars[bars.length - 1].date : new Date().toISOString().slice(0, 10);
+    const code = generateTradingViewPineScript({
+      symbol,
+      mode,
+      levels: chartLevels,
+      currentPrice,
+      pwcPrice: weeklyFramework.pwc?.price ?? null,
+      decimals,
+      asOfDate,
+    });
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setPineCopied(true);
+    setTimeout(() => setPineCopied(false), 2500);
+  };
 
   const activeToolRef = useRef<ActiveTool>(activeTool);
   activeToolRef.current = activeTool;
@@ -754,6 +786,18 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
               <Trash2 size={13} />
             </button>
           )}
+
+          <span className="v-sep" />
+
+          <button
+            className={`ghost-btn ${pineCopied ? 'active' : ''}`}
+            onClick={handleCopyPineScript}
+            title="Sitedeki bu seviyeleri hesaplamasız TradingView Pine Script v5 kodu olarak kopyala"
+            style={pineCopied ? { color: '#089981', background: '#ecfdf5' } : undefined}
+          >
+            {pineCopied ? <Check size={14} /> : <Code2 size={14} />}
+            <span>{pineCopied ? 'Kopyalandı' : 'Pine Kodu'}</span>
+          </button>
         </div>
 
         {/* Right: Clean Week Stepper (< [📅 7 – 11 Ara 2026 ⌄] >) + Fullscreen */}

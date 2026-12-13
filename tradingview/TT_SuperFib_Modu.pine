@@ -1,387 +1,102 @@
 //@version=5
-indicator("Turkish Trader SuperFib — TT Modu", shorttitle="TT SuperFib", overlay=true, max_lines_count=500, max_labels_count=500)
+indicator("SuperFib — NQ=F TT Modu (2026-12-13)", shorttitle="TT SuperFib", overlay=true, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
-// 1. AYARLAR (TT Modu · Az Mumlu & Kastırmayan Temiz Sürüm)
+// SAF ÇİZİCİ (Hesaplama YOK · EM YOK · Sitedeki Birebir Değerler · 0 Kasma)
+// Kaynak: superfib-nq.vercel.app | NQ=F · TT Modu · 142 Seviye (2026-12-13)
 // ============================================================================
-string gWin  = "1. TT Modu Pencere (Az Mumlu)"
-int    i_dBars       = input.int(110,  "Günlük Mum Sayısı (~5 Ay = 110)", minval=10, maxval=400, group=gWin)
-int    i_wBars       = input.int(104,  "Haftalık Mum Sayısı (~2 Yıl = 104)", minval=10, maxval=250, group=gWin)
-string i_dMinMode    = input.string("Otomatik (TT 3 Ay)", "Günlük Eşik Modu", options=["Otomatik (TT 3 Ay)", "Manuel"], group=gWin)
-int    i_dMinManual  = input.int(3,    "Manuel Günlük Min Tekrar", minval=2, maxval=6, group=gWin)
-int    i_wMinManual  = input.int(2,    "Haftalık Min Tekrar", minval=2, maxval=5, group=gWin)
+bool   i_showDW    = input.bool(true,  "D+W ★ Çakışma Göster (Altın)")
+bool   i_showW     = input.bool(true,  "Weekly SuperFib Göster (Kırmızı)")
+bool   i_showD     = input.bool(true,  "Daily SuperFib Göster (Mavi)")
+bool   i_showPWC   = input.bool(true,  "PWC Göster (Site / em-week.vercel.app)")
+float  i_pwcVal    = input.float(26312.85, "PWC Değeri (0 = Kapalı)", minval=0.0, step=0.01)
+float  i_bandPct   = input.float(10.0, "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5)
+int    i_rightBars = input.int(8,      "Fiyattan Sağa Uzama (Mum Sayısı)", minval=1, maxval=60)
+string i_lblStyle  = input.string("Sade Kapsül", "Yazı Stili", options=["Sade Kapsül", "Şeffaf Metin"])
+string i_lblSize   = input.string("Küçük", "Yazı Boyutu", options=["Çok Küçük", "Küçük", "Normal"])
 
-string gProj = "2. SuperFib Projeksiyon Formülü"
-float  i_minK        = input.float(0.25, "Min Katsayı (k)", minval=0.25, maxval=3.0, step=0.25, group=gProj)
-float  i_maxK        = input.float(6.00, "Max Katsayı (k)", minval=0.50, maxval=10.0, step=0.25, group=gProj)
-float  i_stepK       = input.float(0.25, "Katsayı Adımı", options=[0.25, 0.50], group=gProj)
-bool   i_useMid      = input.bool(true,  "Midpoint (%50) Dahil Et", group=gProj)
-
-string gVis  = "3. Görünüm & Sadelik"
-bool   i_showDW      = input.bool(true,  "D+W ★ Çakışma Göster (Altın)", group=gVis)
-bool   i_showW       = input.bool(true,  "Weekly SuperFib Göster (Kırmızı)", group=gVis)
-bool   i_showD       = input.bool(true,  "Daily SuperFib Göster (Mavi)", group=gVis)
-float  i_bandPct     = input.float(8.0,  "Fiyat Mesafe Bandı (±%)", minval=1.0, maxval=30.0, step=0.5, group=gVis)
-float  i_minSepPct   = input.float(0.35, "Çizgiler Arası Min Boşluk (%)", minval=0.0, maxval=2.0, step=0.05, group=gVis)
-int    i_maxLines    = input.int(18,     "Maksimum Çizgi Sayısı", minval=4, maxval=50, group=gVis)
-int    i_lblShift    = input.int(30,     "Yazı Konumu (Güncel Mumdan Sola)", minval=0, maxval=150, group=gVis)
-string i_lblStyle    = input.string("Sade Kapsül", "Yazı Stili", options=["Sade Kapsül", "Şeffaf Metin"], group=gVis)
-string i_lblSizeOpt  = input.string("Küçük", "Yazı Boyutu", options=["Çok Küçük", "Küçük", "Normal"], group=gVis)
-
-string gOpt  = "4. Haftalık PWC, EM (em-week.vercel.app) & Bias"
-bool   i_showPWC     = input.bool(true,     "PWC (Önceki Hafta Kapanışı) Göster", group=gOpt)
-float  i_manualPWC   = input.float(26312.85, "Manuel PWC (0 = Otomatik Cuma Kapanışı)", minval=0.0, step=0.01, group=gOpt, tooltip="14–18 Ara em-week.vercel.app: NDX/NQ=26312.85 · SPX/ES=7066.17 · QQQ=640.57 · NVDA=127.53 · SMH=427.03. Farklı enstrümana geçince fiyat uyuşmazsa otomatik Cuma kapanışı kullanılır.")
-float  i_manualEM    = input.float(936.49,  "Haftalık EM Puanı (0 = Kapalı)", minval=0.0, step=0.01, group=gOpt, tooltip="14–18 Ara em-week.vercel.app: NDX/NQ=936.49 · SPX/ES=188.24 · QQQ=23.06 · NVDA=10.39 · SMH=29.70. Yeni haftada em-week.vercel.app değerini buradan güncelleyebilirsin.")
-bool   i_showExtEM   = input.bool(false,    "Genişletilmiş EM (±1.5 / ±2.0) Göster", group=gOpt)
-bool   i_showBiasTbl = input.bool(true,     "Sağ Üstte Mini TT Bias Kutusu", group=gOpt)
-
-string gCol  = "5. Renkler (TT Modu ile Birebir)"
-color  i_colDW       = input.color(color.rgb(217, 119, 6),  "D+W ★ Çakışma (Altın)", group=gCol)
-color  i_colW        = input.color(color.rgb(220, 38, 38),  "Weekly SuperFib (Kırmızı)", group=gCol)
-color  i_colD        = input.color(color.rgb(37, 99, 235),  "Daily SuperFib (Mavi)", group=gCol)
-color  i_colPWC      = input.color(color.rgb(217, 119, 6),  "PWC Çizgisi (Amber)", group=gCol)
-color  i_colEM       = input.color(color.rgb(124, 58, 237), "Opsiyonel EM Çizgisi (Mor)", group=gCol)
-
-// ============================================================================
-// 2. YARDIMCI FONKSİYON: KAPANMIŞ MUMLARDAN MİLİMETRİK SUPERFIB HAVUZU
-//    Yalnızca barstate.islast anında 1 kez hesaplar -> SIFIR KASMALI!
-// ============================================================================
-f_increment(map<int, int> counts, map<int, int> lastBar, int key, int barIdx) =>
-    bool already = map.contains(lastBar, key) ? map.get(lastBar, key) == barIdx : false
-    if not already
-        map.put(lastBar, key, barIdx)
-        int prev = map.contains(counts, key) ? map.get(counts, key) : 0
-        map.put(counts, key, prev + 1)
-
-f_calc_pool(int maxBars, float minK, float maxK, float stepK, bool useMid, bool autoMode, int manualMin, float bandPct, bool isDaily) =>
-    var array<float> hArr = array.new<float>()
-    var array<float> lArr = array.new<float>()
-    var float prevH = na
-    var float prevL = na
-    var float lastClosedC = na
-    var int biasState = 0
-    var int streakDir = 0
-    var int streakCnt = 0
-    var array<float> emptyOut = array.new<float>(0)
-    var array<float> cachedOut = array.new<float>(0)
-    var int lastBarCnt = -1
-    var float lastRefPx = na
-
-    // Yalnızca KAPANMIŞ mumları kaydet (kapanmamış canlı mum hariç!)
-    if barstate.isconfirmed
-        array.push(hArr, high)
-        array.push(lArr, low)
-        if array.size(hArr) > maxBars
-            array.shift(hArr)
-            array.shift(lArr)
-        lastClosedC := close
-
-        // TT 3-Gün High/Low Günlük Bias Durum Makinesi (Inside/Outside bias bozmaz)
-        if isDaily and not na(prevH) and not na(prevL)
-            bool tookH = high > prevH
-            bool tookL = low < prevL
-            if tookH and not tookL
-                if streakDir == 1
-                    streakCnt += 1
-                else
-                    streakDir := 1
-                    streakCnt := 1
-                if biasState == -1 and streakCnt == 2
-                    biasState := 0
-                else if streakCnt >= 3
-                    biasState := 1
-            else if tookL and not tookH
-                if streakDir == -1
-                    streakCnt += 1
-                else
-                    streakDir := -1
-                    streakCnt := 1
-                if biasState == 1 and streakCnt == 2
-                    biasState := 0
-                else if streakCnt >= 3
-                    biasState := -1
-        prevH := high
-        prevL := low
-
-    int nBars = array.size(hArr)
-    bool isTailBar = barstate.islastconfirmedhistory or barstate.islast
-    bool needCalc = isTailBar and nBars >= 2 and (nBars != lastBarCnt or na(lastRefPx) or math.abs(close - lastRefPx) / math.max(close, 1.0) > 0.02)
-
-    if needCalc
-        lastBarCnt := nBars
-        lastRefPx := close
-        array.clear(cachedOut)
-
-        float scale = syminfo.mintick < 0.01 ? math.round(1.0 / syminfo.mintick) : 100.0
-        float refPx = close
-        float loBound = refPx * (1.0 - bandPct / 100.0)
-        float hiBound = refPx * (1.0 + bandPct / 100.0)
-
-        int effMin = isDaily ? (autoMode ? (nBars > 65 ? 3 : 2) : manualMin) : manualMin
-
-        array<float> mults = array.new<float>()
-        float kCur = minK
-        while kCur <= maxK + 0.0001
-            array.push(mults, kCur)
-            kCur += stepK
-        int nMults = array.size(mults)
-
-        map<int, int> counts = map.new<int, int>()
-        map<int, int> lastBar = map.new<int, int>()
-
-        for i = 0 to nBars - 1
-            float bh = array.get(hArr, i)
-            float bl = array.get(lArr, i)
-            float br = bh - bl
-            if br > 0.0
-                if useMid
-                    float midPx = (bh + bl) * 0.5
-                    if midPx >= loBound and midPx <= hiBound
-                        f_increment(counts, lastBar, int(math.round(midPx * scale)), i)
-                if nMults > 0
-                    for j = 0 to nMults - 1
-                        float mk = array.get(mults, j)
-                        float upPx = bh + br * mk
-                        if upPx >= loBound and upPx <= hiBound
-                            f_increment(counts, lastBar, int(math.round(upPx * scale)), i)
-                        float dnPx = bl - br * mk
-                        if dnPx >= loBound and dnPx <= hiBound
-                            f_increment(counts, lastBar, int(math.round(dnPx * scale)), i)
-
-        array<int> keys = map.keys(counts)
-        int nKeys = array.size(keys)
-
-        // TT Adaptif Eşik Koruması (kalabalıkta 4x+, nadir kalırsa 2x+)
-        if autoMode and nKeys > 0
-            int cEff = 0
-            int cNext = 0
-            int cTwo = 0
-            int upThresh = isDaily ? 4 : 3
-            for idx = 0 to nKeys - 1
-                int cnt = map.get(counts, array.get(keys, idx))
-                if cnt >= effMin
-                    cEff += 1
-                if cnt >= upThresh
-                    cNext += 1
-                if cnt >= 2
-                    cTwo += 1
-            if isDaily
-                if cEff > 80 and cNext >= 5
-                    effMin := 4
-                else if cEff < 3 and effMin > 2 and cTwo > 0
-                    effMin := 2
-            else
-                if effMin == 2 and cEff > 60 and cNext >= 4
-                    effMin := 3
-
-        // Paket Başlığı: [0]=bias veya PWC, [1]=effMin, [2]=nBars, ardından (fiyat, tekrar) çiftleri
-        array.push(cachedOut, isDaily ? float(biasState) : nz(lastClosedC, close))
-        array.push(cachedOut, float(effMin))
-        array.push(cachedOut, float(nBars))
-
-        if nKeys > 0
-            for idx = 0 to nKeys - 1
-                int ky = array.get(keys, idx)
-                int cnt = map.get(counts, ky)
-                if cnt >= effMin
-                    array.push(cachedOut, float(ky) / scale)
-                    array.push(cachedOut, float(cnt))
-
-    isTailBar ? cachedOut : emptyOut
-
-// ============================================================================
-// 3. YALNIZCA 2 ADET request.security ÇAĞRISI (GÜNLÜK VE HAFTALIK AYRI HAVUZ)
-// ============================================================================
-bool isAutoD = i_dMinMode == "Otomatik (TT 3 Ay)"
-array<float> dPack = request.security(syminfo.tickerid, "D", f_calc_pool(i_dBars, i_minK, i_maxK, i_stepK, i_useMid, isAutoD, i_dMinManual, i_bandPct, true), lookahead=barmerge.lookahead_off)
-array<float> wPack = request.security(syminfo.tickerid, "W", f_calc_pool(i_wBars, i_minK, i_maxK, i_stepK, i_useMid, true, i_wMinManual, i_bandPct, false), lookahead=barmerge.lookahead_off)
-
-// ============================================================================
-// 4. SONSÜZDAN GELEN DÜZ YATAY ÇİZGİLER & ORTALANMIŞ SADE ETİKETLER
-// ============================================================================
-f_fmt_px(float px) =>
-    syminfo.mintick < 0.01 ? str.tostring(px, format.mintick) : str.tostring(px, "#.00")
+color  i_colDW     = input.color(color.rgb(217, 119, 6), "Altın (D+W ★)")
+color  i_colW      = input.color(color.rgb(220, 38, 38), "Kırmızı (Weekly)")
+color  i_colD      = input.color(color.rgb(37, 99, 235), "Mavi (Daily)")
+color  i_colPWC    = input.color(color.rgb(217, 119, 6), "Amber (PWC)")
 
 var array<line>  drawnLines  = array.new<line>()
 var array<label> drawnLabels = array.new<label>()
-var table biasTbl = table.new(position.top_right, 2, 2, bgcolor=color.new(color.white, 8), border_color=color.new(color.gray, 65), border_width=1, frame_color=color.new(color.gray, 65), frame_width=1)
+var int lastBar = -1
 
-string lblSize = i_lblSizeOpt == "Çok Küçük" ? size.tiny : i_lblSizeOpt == "Normal" ? size.normal : size.small
+string lblSize = i_lblSize == "Çok Küçük" ? size.tiny : i_lblSize == "Normal" ? size.normal : size.small
 bool   isPill  = i_lblStyle == "Sade Kapsül"
 
-f_draw_hline(array<line> lns, array<label> lbs, float px, string txt, color col, int lw, string lstyle, int xLbl, bool usePill, string lsz) =>
-    line ln = line.new(x1=math.max(0, bar_index - 1), y1=px, x2=bar_index, y2=px, xloc=xloc.bar_index, extend=extend.both, color=col, style=lstyle, width=lw)
+f_draw_one(array<line> lns, array<label> lbs, float px, string txt, color col, int lw, string lstyle, int xEnd, bool usePill, string lsz) =>
+    line ln = line.new(x1=math.max(0, bar_index - 1), y1=px, x2=xEnd, y2=px, xloc=xloc.bar_index, extend=extend.left, color=col, style=lstyle, width=lw)
     color bg = usePill ? color.new(col, 12) : color.new(color.white, 100)
     color fg = usePill ? color.white : col
-    label lb = label.new(x=xLbl, y=px, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_center, size=lsz)
+    label lb = label.new(x=xEnd, y=px, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz)
     array.push(lns, ln)
     array.push(lbs, lb)
 
-var int lastDrawBar = -1
-var int lastDrawSig = -1
+f_draw_batch(array<line> lns, array<label> lbs, array<float> pxs, array<int> pls, array<string> tgs, int xEnd, float bandPct, bool sDW, bool sW, bool sD, color cDW, color cW, color cD, bool usePill, string lsz) =>
+    for i = 0 to array.size(pxs) - 1
+        float px = array.get(pxs, i)
+        int   pl = array.get(pls, i)
+        bool  ok = (pl == 3 and sDW) or (pl == 2 and sW) or (pl == 1 and sD)
+        if ok and math.abs(px - close) / math.max(close, 1.0) * 100.0 <= bandPct
+            color c  = pl == 3 ? cDW : pl == 2 ? cW : cD
+            int   lw = pl == 3 ? 2 : 1
+            f_draw_one(lns, lbs, px, array.get(tgs, i), c, lw, line.style_solid, xEnd, usePill, lsz)
 
-if barstate.islast
-    int dPackSz = not na(dPack) ? array.size(dPack) : 0
-    int wPackSz = not na(wPack) ? array.size(wPack) : 0
-    int curSig  = dPackSz * 10000 + wPackSz
+if barstate.islast and bar_index != lastBar
+    lastBar := bar_index
+    if array.size(drawnLines) > 0
+        for i = 0 to array.size(drawnLines) - 1
+            line.delete(array.get(drawnLines, i))
+        array.clear(drawnLines)
+    if array.size(drawnLabels) > 0
+        for i = 0 to array.size(drawnLabels) - 1
+            label.delete(array.get(drawnLabels, i))
+        array.clear(drawnLabels)
 
-    // Aynı mum içinde her tick'te yeniden çizme (SIFIR titreme, SIFIR kasma)
-    if bar_index != lastDrawBar or curSig != lastDrawSig
-        lastDrawBar := bar_index
-        lastDrawSig := curSig
+    int xEnd = bar_index + i_rightBars
 
-        // Önceki çizimleri temizle
-        if array.size(drawnLines) > 0
-            for i = 0 to array.size(drawnLines) - 1
-                line.delete(array.get(drawnLines, i))
-            array.clear(drawnLines)
-        if array.size(drawnLabels) > 0
-            for i = 0 to array.size(drawnLabels) - 1
-                label.delete(array.get(drawnLabels, i))
-            array.clear(drawnLabels)
+    array<float>  p1 = array.from(26435.00, 26353.25, 26321.25, 26520.00, 26260.00, 26577.13, 26618.38, 26141.75, 26795.75, 25903.13, 26923.00, 25797.13, 27034.00, 27048.81, 25717.75, 27085.00, 27086.56, 25702.88, 25654.75, 27157.50)
+    array<int>    g1 = array.from(2, 2, 1, 2, 2, 3, 1, 2, 1, 1, 3, 1, 2, 2, 3, 3, 1, 2, 2, 1)
+    array<string> t1 = array.from("W 2x  26435.00", "W 2x  26353.25", "D 2x  26321.25", "W 2x  26520.00", "W 2x  26260.00", "D+W ★  26577.13", "D 2x  26618.38", "W 2x  26141.75", "D 2x  26795.75", "D 2x  25903.13", "D+W ★  26923.00", "D 2x  25797.13", "W 2x  27034.00", "W 2x  27048.81", "D+W ★  25717.75", "D+W ★  27085.00", "D 2x  27086.56", "W 2x  25702.88", "W 2x  25654.75", "D 2x  27157.50")
+    f_draw_batch(drawnLines, drawnLabels, p1, g1, t1, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-        int xMid = math.max(0, bar_index - i_lblShift)
+    array<float>  p2 = array.from(27231.25, 27254.75, 25487.63, 25457.50, 25444.75, 27472.69, 27558.13, 27570.25, 27579.50, 25197.00, 27625.00, 27661.25, 27707.00, 25059.75, 25003.44, 27795.00, 27863.50, 24778.75, 28060.25, 28086.13)
+    array<int>    g2 = array.from(1, 1, 2, 1, 2, 1, 1, 2, 2, 1, 1, 1, 1, 1, 2, 1, 1, 2, 2, 1)
+    array<string> t2 = array.from("D 2x  27231.25", "D 2x  27254.75", "W 2x  25487.63", "D 2x  25457.50", "W 2x  25444.75", "D 2x  27472.69", "D 2x  27558.13", "W 2x  27570.25", "W 2x  27579.50", "D 2x  25197.00", "D 2x  27625.00", "D 2x  27661.25", "D 2x  27707.00", "D 2x  25059.75", "W 2x  25003.44", "D 2x  27795.00", "D 2x  27863.50", "W 2x  24778.75", "W 2x  28060.25", "D 2x  28086.13")
+    f_draw_batch(drawnLines, drawnLabels, p2, g2, t2, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-        // Günlük ve Haftalık paketleri ayrıştır
-        int   dBias   = dPackSz >= 3 ? int(array.get(dPack, 0)) : 0
-        int   dEffMin = dPackSz >= 3 ? int(array.get(dPack, 1)) : 3
-        float pwcPx   = wPackSz >= 3 ? array.get(wPack, 0) : na
-        int   wEffMin = wPackSz >= 3 ? int(array.get(wPack, 1)) : 2
+    array<float>  p3 = array.from(28149.75, 24646.00, 24641.75, 28237.38, 28261.25, 28279.56, 28285.50, 28351.13, 28382.75, 24409.44, 28404.75, 28473.75, 28476.50, 24263.75, 28546.44, 24240.75, 28565.13, 28581.13, 24154.25, 28654.38)
+    array<int>    g3 = array.from(1, 2, 2, 2, 2, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1)
+    array<string> t3 = array.from("D 2x  28149.75", "W 2x  24646.00", "W 2x  24641.75", "W 2x  28237.38", "W 2x  28261.25", "D 2x  28279.56", "D 2x  28285.50", "D 2x  28351.13", "D 2x  28382.75", "W 2x  24409.44", "D 2x  28404.75", "D 2x  28473.75", "D 2x  28476.50", "W 2x  24263.75", "D 2x  28546.44", "W 2x  24240.75", "D 2x  28565.13", "D 2x  28581.13", "D 2x  24154.25", "D 2x  28654.38")
+    f_draw_batch(drawnLines, drawnLabels, p3, g3, t3, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-        array<float> dPrices = array.new<float>()
-        array<int>   dCounts = array.new<int>()
-        if dPackSz > 3
-            int i = 3
-            while i + 1 < dPackSz
-                array.push(dPrices, array.get(dPack, i))
-                array.push(dCounts, int(array.get(dPack, i + 1)))
-                i += 2
+    array<float>  p4 = array.from(24120.00, 28731.50, 28756.00, 28847.25, 28852.50, 28860.13, 28898.88, 28959.25, 23792.75, 29064.00, 29064.25, 23720.25, 29116.88, 29135.88, 29149.25, 23637.25, 29195.00, 29228.75, 29248.63, 29286.75)
+    array<int>    g4 = array.from(2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1)
+    array<string> t4 = array.from("W 2x  24120.00", "D 2x  28731.50", "D 2x  28756.00", "D 2x  28847.25", "D 2x  28852.50", "D 2x  28860.13", "D 2x  28898.88", "D 2x  28959.25", "W 2x  23792.75", "D 2x  29064.00", "D 2x  29064.25", "D 2x  23720.25", "D 2x  29116.88", "D 2x  29135.88", "D 2x  29149.25", "W 2x  23637.25", "W 2x  29195.00", "D 2x  29228.75", "D 2x  29248.63", "D 2x  29286.75")
+    f_draw_batch(drawnLines, drawnLabels, p4, g4, t4, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-        array<float> wPrices = array.new<float>()
-        array<int>   wCounts = array.new<int>()
-        if wPackSz > 3
-            int i = 3
-            while i + 1 < wPackSz
-                array.push(wPrices, array.get(wPack, i))
-                array.push(wCounts, int(array.get(wPack, i + 1)))
-                i += 2
+    array<float>  p5 = array.from(29320.88, 29340.63, 29410.94, 29483.38, 29631.00, 29708.94, 29713.56, 29740.75, 23047.50, 23045.19, 23032.00, 23027.38, 29806.63, 29834.50, 29851.75, 22939.25, 29919.25, 22859.75, 29941.00, 22820.00)
+    array<int>    g5 = array.from(1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1, 2, 1, 2, 1, 2)
+    array<string> t5 = array.from("D 2x  29320.88", "D 2x  29340.63", "D 2x  29410.94", "D 2x  29483.38", "D 3x  29631.00", "D 2x  29708.94", "D 2x  29713.56", "D 2x  29740.75", "W 2x  23047.50", "W 2x  23045.19", "W 2x  23032.00", "W 2x  23027.38", "D 2x  29806.63", "D 2x  29834.50", "D 2x  29851.75", "W 2x  22939.25", "D 2x  29919.25", "W 2x  22859.75", "D 2x  29941.00", "W 2x  22820.00")
+    f_draw_batch(drawnLines, drawnLabels, p5, g5, t5, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-        // D+W ★ Milimetrik Çakışma Tespiti (<= %0.035) + Ayrı Havuz Birleştirme
-        int nD = array.size(dPrices)
-        int nW = array.size(wPrices)
-        array<bool> usedW = array.new<bool>(nW, false)
+    array<float>  p6 = array.from(30014.25, 30017.75, 22745.75, 30063.38, 30107.13, 30175.63, 30176.75, 30178.44, 30189.75, 30204.63, 30233.88, 22556.00, 30276.50, 30320.50, 30335.88, 30353.75, 30368.25, 22422.50, 30424.88, 22361.25)
+    array<int>    g6 = array.from(1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2)
+    array<string> t6 = array.from("D 2x  30014.25", "D 2x  30017.75", "W 2x  22745.75", "D 2x  30063.38", "D 2x  30107.13", "D 2x  30175.63", "D 2x  30176.75", "D 2x  30178.44", "D 2x  30189.75", "D 2x  30204.63", "D 2x  30233.88", "W 3x  22556.00", "D 2x  30276.50", "D 2x  30320.50", "D 2x  30335.88", "D 2x  30353.75", "D 2x  30368.25", "W 2x  22422.50", "D 2x  30424.88", "W 2x  22361.25")
+    f_draw_batch(drawnLines, drawnLabels, p6, g6, t6, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-        array<float> candPx    = array.new<float>()
-        array<int>   candPool  = array.new<int>() // 3 = D+W ★, 2 = W, 1 = D
-        array<int>   candRep   = array.new<int>()
-        array<float> candScore = array.new<float>()
+    array<float>  p7 = array.from(22352.00, 30518.88, 30529.75, 22264.75, 30557.50, 30602.75, 30663.75, 22107.00, 30713.44, 22057.88, 30765.00, 30858.19, 30882.13, 30887.00, 30903.25, 30910.00, 30984.69, 21801.25, 31060.75, 31119.75)
+    array<int>    g7 = array.from(1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1)
+    array<string> t7 = array.from("D 2x  22352.00", "D 2x  30518.88", "D 2x  30529.75", "W 2x  22264.75", "D 2x  30557.50", "D 2x  30602.75", "D 2x  30663.75", "W 2x  22107.00", "D 2x  30713.44", "D 2x  22057.88", "D 2x  30765.00", "D 2x  30858.19", "D 2x  30882.13", "D 2x  30887.00", "D 2x  30903.25", "D 2x  30910.00", "D 2x  30984.69", "W 2x  21801.25", "D 2x  31060.75", "D 2x  31119.75")
+    f_draw_batch(drawnLines, drawnLabels, p7, g7, t7, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-        int totalDW = 0
-        int totalWOnly = 0
-        int totalDOnly = 0
+    array<float>  p8 = array.from(21676.19, 31123.50)
+    array<int>    g8 = array.from(2, 1)
+    array<string> t8 = array.from("W 2x  21676.19", "D 2x  31123.50")
+    f_draw_batch(drawnLines, drawnLabels, p8, g8, t8, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-        if nD > 0
-            for i = 0 to nD - 1
-                float dp = array.get(dPrices, i)
-                int   dc = array.get(dCounts, i)
-                int matchW = -1
-                if nW > 0
-                    for j = 0 to nW - 1
-                        if not array.get(usedW, j)
-                            float wp = array.get(wPrices, j)
-                            if math.abs(wp - dp) / math.max(dp, 1.0) <= 0.00035
-                                matchW := j
-                                break
-                float distPenalty = math.abs(dp - close) / math.max(close, 1.0) * 10.0
-                if matchW >= 0
-                    array.set(usedW, matchW, true)
-                    int wc = array.get(wCounts, matchW)
-                    totalDW += 1
-                    if i_showDW
-                        array.push(candPx, dp)
-                        array.push(candPool, 3)
-                        array.push(candRep, dc + wc)
-                        array.push(candScore, 1000.0 + float(wc * 3 + dc) - distPenalty)
-                else
-                    totalDOnly += 1
-                    if i_showD
-                        array.push(candPx, dp)
-                        array.push(candPool, 1)
-                        array.push(candRep, dc)
-                        array.push(candScore, float(dc) - distPenalty)
-
-        if nW > 0
-            for j = 0 to nW - 1
-                if not array.get(usedW, j)
-                    float wp = array.get(wPrices, j)
-                    int   wc = array.get(wCounts, j)
-                    totalWOnly += 1
-                    if i_showW
-                        float distPenalty = math.abs(wp - close) / math.max(close, 1.0) * 10.0
-                        array.push(candPx, wp)
-                        array.push(candPool, 2)
-                        array.push(candRep, wc)
-                        array.push(candScore, 100.0 + float(wc * 3) - distPenalty)
-
-        // Önceliğe göre sırala (D+W ★ -> W -> D) ve çakışmasız çiz
-        int nCand = array.size(candPx)
-        array<float> plottedPx = array.new<float>()
-        if nCand > 0
-            array<int> orderIdx = array.sort_indices(candScore, order.descending)
-            for k = 0 to nCand - 1
-                if array.size(plottedPx) >= i_maxLines
-                    break
-                int   idx  = array.get(orderIdx, k)
-                float px   = array.get(candPx, idx)
-                int   pool = array.get(candPool, idx)
-                int   rep  = array.get(candRep, idx)
-
-                bool tooClose = false
-                if i_minSepPct > 0.0 and array.size(plottedPx) > 0
-                    for p = 0 to array.size(plottedPx) - 1
-                        float existing = array.get(plottedPx, p)
-                        if math.abs(existing - px) / math.max(px, 1.0) * 100.0 < i_minSepPct
-                            tooClose := true
-                            break
-
-                if not tooClose
-                    array.push(plottedPx, px)
-                    string pxStr = f_fmt_px(px)
-                    if pool == 3
-                        f_draw_hline(drawnLines, drawnLabels, px, "D+W ★  " + pxStr, i_colDW, 2, line.style_solid, xMid, isPill, lblSize)
-                    else if pool == 2
-                        f_draw_hline(drawnLines, drawnLabels, px, "W " + str.tostring(rep) + "x  " + pxStr, i_colW, rep >= 3 ? 2 : 1, line.style_solid, xMid, isPill, lblSize)
-                    else
-                        f_draw_hline(drawnLines, drawnLabels, px, "D " + str.tostring(rep) + "x  " + pxStr, i_colD, 1, line.style_solid, xMid, isPill, lblSize)
-
-        // Etkin PWC ve EM (başka sembole geçildiğinde yanlış fiyat çizmesini engelleyen uyumluluk kontrolü)
-        bool manualPwcFits = i_manualPWC > 0.0 and math.abs(i_manualPWC - close) / math.max(close, 1.0) <= 0.35
-        float effPwc = manualPwcFits ? i_manualPWC : pwcPx
-        bool manualEmFits = i_manualEM > 0.0 and not na(effPwc) and i_manualEM / math.max(effPwc, 1.0) <= 0.35
-
-        // PWC (Önceki Hafta Kapanışı)
-        if i_showPWC and not na(effPwc)
-            f_draw_hline(drawnLines, drawnLabels, effPwc, "PWC  " + f_fmt_px(effPwc), i_colPWC, 1, line.style_dashed, xMid, isPill, lblSize)
-
-        // Haftalık EM Çizgileri (em-week.vercel.app: ±0.5 & EM Top/Bottom, opsiyonel ±1.5/±2.0)
-        if manualEmFits
-            f_draw_hline(drawnLines, drawnLabels, effPwc + i_manualEM * 0.5, "+0.5 EM  " + f_fmt_px(effPwc + i_manualEM * 0.5), i_colEM, 1, line.style_dotted, xMid, isPill, lblSize)
-            f_draw_hline(drawnLines, drawnLabels, effPwc + i_manualEM,       "EM Top  "  + f_fmt_px(effPwc + i_manualEM),       i_colEM, 2, line.style_solid,  xMid, isPill, lblSize)
-            f_draw_hline(drawnLines, drawnLabels, effPwc - i_manualEM * 0.5, "-0.5 EM  " + f_fmt_px(effPwc - i_manualEM * 0.5), i_colEM, 1, line.style_dotted, xMid, isPill, lblSize)
-            f_draw_hline(drawnLines, drawnLabels, effPwc - i_manualEM,       "EM Bottom  " + f_fmt_px(effPwc - i_manualEM),     i_colEM, 2, line.style_solid,  xMid, isPill, lblSize)
-            if i_showExtEM
-                f_draw_hline(drawnLines, drawnLabels, effPwc + i_manualEM * 1.5, "+1.5 EM  " + f_fmt_px(effPwc + i_manualEM * 1.5), i_colEM, 1, line.style_dotted, xMid, isPill, lblSize)
-                f_draw_hline(drawnLines, drawnLabels, effPwc + i_manualEM * 2.0, "+2.0 EM  " + f_fmt_px(effPwc + i_manualEM * 2.0), i_colEM, 1, line.style_dashed, xMid, isPill, lblSize)
-                f_draw_hline(drawnLines, drawnLabels, effPwc - i_manualEM * 1.5, "-1.5 EM  " + f_fmt_px(effPwc - i_manualEM * 1.5), i_colEM, 1, line.style_dotted, xMid, isPill, lblSize)
-                f_draw_hline(drawnLines, drawnLabels, effPwc - i_manualEM * 2.0, "-2.0 EM  " + f_fmt_px(effPwc - i_manualEM * 2.0), i_colEM, 1, line.style_dashed, xMid, isPill, lblSize)
-
-        // Sağ Üst Mini TT Bias Kutusu
-        if i_showBiasTbl
-            string bTxt = dBias == 1 ? "BULLISH BIAS" : dBias == -1 ? "BEARISH BIAS" : "NÖTR BIAS"
-            color  bCol = dBias == 1 ? color.rgb(8, 153, 129) : dBias == -1 ? color.rgb(242, 54, 69) : color.rgb(217, 119, 6)
-            table.cell(biasTbl, 0, 0, bTxt, bgcolor=bCol, text_color=color.white, text_size=size.small)
-            table.cell(biasTbl, 1, 0, "TT Modu (" + str.tostring(i_dBars) + "G · " + str.tostring(i_wBars) + "H)", bgcolor=color.new(color.white, 5), text_color=color.rgb(30, 41, 59), text_size=size.small)
-            table.cell(biasTbl, 0, 1, "D+W ★: " + str.tostring(totalDW), bgcolor=color.rgb(255, 251, 235), text_color=i_colDW, text_size=size.tiny)
-            table.cell(biasTbl, 1, 1, "W(" + str.tostring(wEffMin) + "x+): " + str.tostring(totalWOnly) + "  |  D(" + str.tostring(dEffMin) + "x+): " + str.tostring(totalDOnly), bgcolor=color.new(color.white, 5), text_color=color.rgb(71, 85, 105), text_size=size.tiny)
-        else
-            table.clear(biasTbl, 0, 0, 1, 1)
+    if i_showPWC and i_pwcVal > 0.0
+        f_draw_one(drawnLines, drawnLabels, i_pwcVal, "PWC  " + str.tostring(i_pwcVal, "#.00"), i_colPWC, 1, line.style_dashed, xEnd, isPill, lblSize)
