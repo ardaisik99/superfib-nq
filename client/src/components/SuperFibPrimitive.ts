@@ -393,36 +393,36 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
         }
       }
 
-      // 3. SuperFib Horizontal Lines + Signature Left Badge (`3x`/`4x`/`#1`) + Right Price Badge (`27.078,75`)
+      // 3. SuperFib Horizontal Lines + Signature Left Badge + Right Price Badge
       if (data.showSuperFib && data.levels.length > 0) {
-        // Compute clean visible set with minimum vertical separation so lines NEVER collide
+        // Compute deterministic visible set first so hovering a plotted line NEVER shifts/flickers other lines!
         const placedYs: number[] = [];
         const activeToDraw: Array<{ lv: SuperFibLevel; y: number; isHot: boolean }> = [];
+        const drawnIds = new Set<string>();
 
-        // Hot (hovered/selected) level always gets top priority
         for (const lv of data.levels) {
-          const isHot = lv.id === data.hoveredLevelId || lv.id === data.selectedLevelId;
-          if (!isHot) continue;
-          const y = series.priceToCoordinate(lv.price);
-          if (y === null || y < 10 || y > H - 10) continue;
-          placedYs.push(y);
-          activeToDraw.push({ lv, y, isHot: true });
-        }
-
-        // Remaining levels sorted by priority (already ranked/filtered), spaced cleanly (~44px apart like reference)
-        for (const lv of data.levels) {
-          const isHot = lv.id === data.hoveredLevelId || lv.id === data.selectedLevelId;
-          if (isHot) continue;
           const y = series.priceToCoordinate(lv.price);
           if (y === null || y < 14 || y > H - 14) continue;
           if (placedYs.every((py) => Math.abs(py - y) >= 44)) {
+            const isHot = lv.id === data.hoveredLevelId || lv.id === data.selectedLevelId;
             placedYs.push(y);
-            activeToDraw.push({ lv, y, isHot: false });
+            drawnIds.add(lv.id);
+            activeToDraw.push({ lv, y, isHot });
           }
         }
 
+        // If hovering/selecting a level from the sidebar that wasn't in the base spaced set, overlay it cleanly
+        for (const lv of data.levels) {
+          const isHot = lv.id === data.hoveredLevelId || lv.id === data.selectedLevelId;
+          if (!isHot || drawnIds.has(lv.id)) continue;
+          const y = series.priceToCoordinate(lv.price);
+          if (y === null || y < 10 || y > H - 10) continue;
+          drawnIds.add(lv.id);
+          activeToDraw.push({ lv, y, isHot: true });
+        }
+
         // Store plotted IDs on primitive for hit-testing consistency
-        this._primitive.plottedLevelIds = new Set(activeToDraw.map((item) => item.lv.id));
+        this._primitive.plottedLevelIds = drawnIds;
 
         // Draw non-hot first, hot last
         activeToDraw.sort((a, b) => Number(a.isHot) - Number(b.isHot));

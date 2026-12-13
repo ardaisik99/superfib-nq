@@ -895,7 +895,7 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
         </div>
       </div>
 
-      {/* ROW 3: Single Clean Inline OHLC Readout Line */}
+      {/* ROW 3: Single Fixed-Height OHLC Readout Line (NEVER wraps or shifts chart on hover!) */}
       <div className="ohlc-inline-bar">
         {activeReadout ? (
           <div className="ohlc-inline-vals mono">
@@ -931,15 +931,33 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
           <span style={{ color: 'var(--muted)', fontSize: 12 }}>Yükleniyor…</span>
         )}
 
-        {/* Contextual hover/tool hint on right of OHLC bar */}
+        {tfNote && activeTool === 'cursor' && (
+          <span className="ohlc-note">{tfNote}</span>
+        )}
+      </div>
+
+      {/* TradingView Lightweight Charts Canvas */}
+      <div
+        className="tv-canvas-box"
+        style={{
+          height: isFullscreen ? 'calc(100vh - 185px)' : 545,
+          cursor:
+            activeTool === 'measure' || activeTool === 'hline'
+              ? 'crosshair'
+              : hoveredLevel
+              ? 'pointer'
+              : 'default',
+        }}
+      >
+        {/* Non-layout-shifting floating hint pill (pointer-events: none, zero chart movement) */}
         {activeTool === 'measure' && (
-          <span className="inline-hint blue">Cetvel: 2 noktaya tıkla (ESC: çık)</span>
+          <div className="canvas-float-hint blue">Cetvel: 2 noktaya tıkla (ESC: çık)</div>
         )}
         {activeTool === 'hline' && (
-          <span className="inline-hint blue">Yatay çizgi: Fiyata tıkla (ESC: çık)</span>
+          <div className="canvas-float-hint blue">Yatay çizgi: Fiyata tıkla (ESC: çık)</div>
         )}
         {activeTool === 'cursor' && hoveredLevel && (
-          <span className="inline-hint">
+          <div className="canvas-float-hint">
             <span
               className="ov-dot"
               style={{
@@ -966,26 +984,8 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
               ? `${hoveredLevel.repeatCount}× (A ${hoveredLevel.nM} · H ${hoveredLevel.nW} · G ${hoveredLevel.nD})`
               : `Skor ${hoveredLevel.score.toFixed(1)} (A ${hoveredLevel.nM} · H ${hoveredLevel.nW} · G ${hoveredLevel.nD})`}{' '}
             — Kaynaklar için tıkla
-          </span>
+          </div>
         )}
-        {tfNote && !hoveredLevel && activeTool === 'cursor' && (
-          <span style={{ fontSize: 11, color: 'var(--muted)' }}>{tfNote}</span>
-        )}
-      </div>
-
-      {/* TradingView Lightweight Charts Canvas */}
-      <div
-        className="tv-canvas-box"
-        style={{
-          height: isFullscreen ? 'calc(100vh - 185px)' : 545,
-          cursor:
-            activeTool === 'measure' || activeTool === 'hline'
-              ? 'crosshair'
-              : hoveredLevel
-              ? 'pointer'
-              : 'default',
-        }}
-      >
         <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
       </div>
 
