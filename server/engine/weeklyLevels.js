@@ -21,6 +21,7 @@
 import { getWeekInfo, isWeekCompleted, toNewYorkParts } from './bars.js';
 import { roundPrice } from './projections.js';
 import { matchOptionExpForFriday } from './optionsEmPure.js';
+import { matchEmWeekForFriday } from './emWeekPure.js';
 
 const TR_WEEKDAYS = {
   1: 'Pazartesi',
@@ -224,7 +225,8 @@ export function computeWeeklyFramework({
   allDailyBars = [],
   hourlyBars = [],
   volBars = [],
-  optionsEmData = null, // live OptionCharts.io real options-chain expirations!
+  emWeekData = null, // Primary live weekly EM + PWC board from https://em-week.vercel.app/
+  optionsEmData = null, // Secondary live OptionCharts.io real options-chain expirations
   instrument,
   selectedWeekKey = null,
   startDate = '2024-01-01',
@@ -272,22 +274,44 @@ export function computeWeeklyFramework({
   }
 
   const tickSize = instrument?.tickSize || 0.25;
+  const decimals = instrument?.decimals ?? 2;
   const hourlyTransitions = buildHourlyTransitionMap(hourlyBars, instType);
 
+  // Check primary live em-week.vercel.app match for this week (includes exact PWC + EM!)
+  const matchedEmWeek = matchEmWeekForFriday(
+    emWeekData,
+    instrument?.symbol,
+    targetWeekMeta.fridayDate
+  );
+
   // --- 1. PWC (Previous Week Close) ---
-  const pwc = prevWeekLastBar
-    ? {
-        price: prevWeekLastBar.close,
-        date: prevWeekLastBar.date,
-        label: `PWC (${prevWeekLastBar.date})`,
-      }
+  // When em-week.vercel.app covers this week & instrument, use its exact PWC anchor (e.g. NDX 26,312.85 / SPX 7,066.17)
+  // so PWC and EM Top / Bottom / ±0.5 match https://em-week.vercel.app/ to the exact penny!
+  const pwcRawBase = matchedEmWeek
+    ? matchedEmWeek.pwcRaw
+    : prevWeekLastBar
+    ? prevWeekLastBar.close
     : null;
+
+  const pwc =
+    pwcRawBase !== null
+      ? {
+          price: Number(pwcRawBase.toFixed(decimals)),
+          rawPrice: pwcRawBase,
+          date: matchedEmWeek?.anchor || prevWeekLastBar?.date || targetWeekMeta.mondayDate,
+          label: matchedEmWeek
+            ? `PWC · em-week.vercel.app ${matchedEmWeek.boardSymbol} (${matchedEmWeek.anchor || prevWeekLastBar?.date || ''})`
+            : `PWC (${prevWeekLastBar.date})`,
+          source: matchedEmWeek ? 'em_week' : 'yahoo_daily',
+        }
+      : null;
 
   // --- 2. Expected Move (EM) Levels ---
   // Priority order:
-  //   1. User Manual EM override (exact ThinkOrSwim / custom points)
-  //   2. Real live Options-Chain Expected Move from OptionCharts.io (matching Friday expiration!)
-  //   3. Fallback for expired historical weeks: Straddle-calibrated ^VXN / ^VIX / HV20
+  //   1. User Manual EM override (exact custom points)
+  //   2. Live https://em-week.vercel.app/ board (exact PWC + EM for NDX/NQ, SPX/ES, QQQ, NVDA, SMH)
+  //   3. Real live Options-Chain Expected Move from OptionCharts.io (e.g., TSLA or other active expiries)
+  //   4. Fallback for expired historical weeks: Straddle-calibrated ^VXN / ^VIX / HV20
   let em = null;
   if (pwc) {
     let emPoints = null;
@@ -295,7 +319,7 @@ export function computeWeeklyFramework({
     let ivDate = null;
     let sourceLabel = '';
     let formulaUsed = '';
-    let sourceType = 'volatility'; // 'manual' | 'options_chain' | 'volatility'
+    let sourceType = 'volatility'; // 'manual' | 'em_week' | 'options_chain' | 'volatility'
     let isManual = false;
     let optionExpDate = null;
 
@@ -310,10 +334,22 @@ export function computeWeeklyFramework({
 
     if (Number.isFinite(Number(manualEmPoints)) && Number(manualEmPoints) > 0) {
       emPoints = Number(manualEmPoints);
-      sourceLabel = 'Manuel EM Girişi (Kullanıcı / ThinkOrSwim)';
+      sourceLabel = 'Manuel EM Girişi (Kullanıcı)';
       formulaUsed = 'Manuel Sabit Puan';
       sourceType = 'manual';
       isManual = true;
+    } else if (matchedEmWeek) {
+      emPoints = matchedEmWeek.emRaw;
+      ivPct = matchedEmWeek.ivPct;
+      ivDate = matchedEmWeek.anchor;
+      optionExpDate = matchedEmWeek.expiry;
+      sourceType = 'em_week';
+      sourceLabel = `em-week.vercel.app (${matchedEmWeek.boardSymbol} · Vade: ${matchedEmWeek.expiry}${
+        matchedEmWeek.ivPct !== null ? ` · IV %${matchedEmWeek.ivPct}` : ''
+      })`;
+      formulaUsed = `em-week.vercel.app PWC (${Number(matchedEmWeek.pwcRaw.toFixed(decimals))}) ± ${Number(
+        matchedEmWeek.emRaw.toFixed(2)
+      )}`;
     } else if (optionsEmData && optionsEmData.expirations?.length > 0) {
       const matchedOpt = matchOptionExpForFriday(
         optionsEmData.expirations,
@@ -381,13 +417,17 @@ export function computeWeeklyFramework({
       ];
 
       const levels = multipliers.map((m) => {
-        const raw = pwc.price + emPoints * m.k;
+        const raw = (pwc.rawPrice ?? pwc.price) + emPoints * m.k;
+        const displayPrice =
+          sourceType === 'em_week'
+            ? Number(raw.toFixed(decimals))
+            : roundPrice(raw, tickSize, 'tick');
         return {
           ...m,
           rawPrice: Number(raw.toFixed(4)),
-          price: roundPrice(raw, tickSize, 'tick'),
+          price: displayPrice,
           offsetPoints: Number((emPoints * m.k).toFixed(2)),
-          offsetPct: Number((((emPoints * m.k) / pwc.price) * 100).toFixed(2)),
+          offsetPct: Number((((emPoints * m.k) / (pwc.rawPrice ?? pwc.price)) * 100).toFixed(2)),
         };
       });
 

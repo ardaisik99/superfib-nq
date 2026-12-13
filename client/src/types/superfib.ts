@@ -185,7 +185,7 @@ export interface WeeklyFramework {
     ivPct: number | null;
     ivDate: string | null;
     optionExpDate?: string | null;
-    sourceType?: 'manual' | 'options_chain' | 'volatility';
+    sourceType?: 'manual' | 'em_week' | 'options_chain' | 'volatility';
     formula: string;
     sourceLabel: string;
     isManual: boolean;

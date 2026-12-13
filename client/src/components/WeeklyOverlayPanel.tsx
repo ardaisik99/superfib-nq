@@ -42,16 +42,23 @@ export const WeeklyOverlayPanel: React.FC<WeeklyOverlayPanelProps> = ({
               <span>
                 Haftalık Expected Move (EM) &amp; PWC · {weekly.selectedWeek?.weekKey || ''}
               </span>
+              {weekly.em?.sourceType === 'em_week' && (
+                <span className="badge badge-live" style={{ fontSize: 10.5 }}>
+                  em-week.vercel.app (Canlı)
+                </span>
+              )}
               {weekly.em?.sourceType === 'options_chain' && (
                 <span className="badge badge-live" style={{ fontSize: 10.5 }}>
                   Gerçek Opsiyon Zinciri
                 </span>
               )}
-              {weekly.isUpcoming && weekly.em?.sourceType !== 'options_chain' && (
-                <span className="badge badge-live" style={{ fontSize: 10.5 }}>
-                  Önümüzdeki Hafta Hazır
-                </span>
-              )}
+              {weekly.isUpcoming &&
+                weekly.em?.sourceType !== 'em_week' &&
+                weekly.em?.sourceType !== 'options_chain' && (
+                  <span className="badge badge-live" style={{ fontSize: 10.5 }}>
+                    Önümüzdeki Hafta Hazır
+                  </span>
+                )}
             </span>
             {weekly.em && (
               <span className="mono" style={{ fontSize: 11.5, color: '#6d28d9' }}>

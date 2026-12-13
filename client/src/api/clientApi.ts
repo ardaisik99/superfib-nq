@@ -49,6 +49,7 @@ interface StaticBundle {
 const bundleCache = new Map<string, StaticBundle>();
 const lazyIntradayCache = new Map<string, { bars: unknown[] }>();
 let volProxyCache: Record<string, { bars: unknown[] }> | null = null;
+let emWeekCache: unknown = null;
 
 function symbolToSafeKey(symbol: string): string {
   return String(symbol).replace(/[^a-zA-Z0-9]/g, '_');
@@ -99,6 +100,19 @@ async function loadVolProxies(forceRefresh = false): Promise<Record<string, { ba
   }
 }
 
+async function loadEmWeekData(forceRefresh = false): Promise<unknown> {
+  if (!forceRefresh && emWeekCache) return emWeekCache;
+  try {
+    const cacheBust = forceRefresh ? `?t=${Date.now()}` : '';
+    const res = await fetch(`./data/em_week.json${cacheBust}`);
+    if (!res.ok) return null;
+    emWeekCache = await res.json();
+    return emWeekCache;
+  } catch {
+    return null;
+  }
+}
+
 export async function apiAnalyze(
   p: AnalyzeParams,
   forceRefresh = false
@@ -144,9 +158,10 @@ export async function apiAnalyze(
   }
 
   const inst = getInstrument(p.symbol);
-  const [bundle, volProxies] = await Promise.all([
+  const [bundle, volProxies, emWeekData] = await Promise.all([
     loadStaticBundle(inst.symbol, forceRefresh),
     loadVolProxies(forceRefresh),
+    loadEmWeekData(forceRefresh),
   ]);
 
   const now = new Date();
@@ -161,6 +176,7 @@ export async function apiAnalyze(
     dailySeries,
     hourlySeries: bundle.intraday1h || null,
     volSeries,
+    emWeekData,
     optionsEmData: bundle.optionsEm || null,
     query: p as unknown as Record<string, unknown>,
     now,

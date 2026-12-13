@@ -18,6 +18,7 @@ import { computeWeightedSuperFib, meanAndStd } from '../server/engine/weighted.j
 import { computeTTDailyBias, computeTTVideoMode } from '../server/engine/ttMode.js';
 import { computeWeeklyFramework } from '../server/engine/weeklyLevels.js';
 import { parseOptionChartsHtml, matchOptionExpForFriday } from '../server/engine/optionsEm.js';
+import { parseEmWeekHtml, matchEmWeekForFriday } from '../server/engine/emWeekPure.js';
 import { buildCausalPriorSnapshot, runWalkForwardBacktest } from '../server/engine/backtest.js';
 import { getInstrument } from '../server/engine/instruments.js';
 
@@ -464,4 +465,54 @@ test('10. TT Video Mode: 3-day High/Low Daily Bias state machine & separate Dail
   assert.equal(dw20400.dailyRepeat, 3);
   assert.equal(dw20400.weeklyRepeat, 2);
   assert.equal(ttRes.counts.confluenceDW >= 1, true);
+});
+
+test('11. Live em-week.vercel.app HTML parsing & exact PWC + EM level matching (current & prior week)', () => {
+  const sampleEmWeekHtml = `
+    <html><body><script>
+    const D = {"expiry": "2026-12-18", "anchor": "2026-12-11", "rows": [
+      {"symbol": "SPX", "pwc": 7066.17, "em": 188.236, "iv_pct": 24.55, "prev": {"pwc": 7297.07, "em": 173.726}},
+      {"symbol": "NDX", "pwc": 26312.8462, "em": 936.488, "iv_pct": 32.79, "prev": {"pwc": 26895.39, "em": 974.063}}
+    ]};
+    </script></body></html>
+  `;
+  const parsed = parseEmWeekHtml(sampleEmWeekHtml);
+  assert.equal(parsed.expiry, '2026-12-18');
+  assert.equal(parsed.anchor, '2026-12-11');
+  assert.equal(parsed.rows.length, 2);
+
+  // Current week match for NQ=F -> NDX
+  const mCurr = matchEmWeekForFriday(parsed, 'NQ=F', '2026-12-18');
+  assert.equal(mCurr.boardSymbol, 'NDX');
+  assert.equal(mCurr.isPrevWeek, false);
+  assert.equal(mCurr.pwcRaw, 26312.8462);
+  assert.equal(mCurr.emRaw, 936.488);
+
+  // Prior week match for NQ=F -> NDX prev
+  const mPrev = matchEmWeekForFriday(parsed, 'NQ=F', '2026-12-11');
+  assert.equal(mPrev.isPrevWeek, true);
+  assert.equal(mPrev.pwcRaw, 26895.39);
+  assert.equal(mPrev.emRaw, 974.063);
+
+  // Verify computeWeeklyFramework outputs exact em-week.vercel.app penny-accurate levels for NQ=F
+  const daily = [
+    { id: '2026-12-11', date: '2026-12-11', open: 25942, high: 26520.75, low: 25638.25, close: 26322.5, timeframe: 'D' },
+  ];
+  const wf = computeWeeklyFramework({
+    allDailyBars: daily,
+    emWeekData: parsed,
+    instrument: getInstrument('NQ=F'),
+    selectedWeekKey: '2026-W51',
+    startDate: '2026-12-01',
+    nowDate: new Date('2026-12-13T19:55:00Z'),
+  });
+  assert.equal(wf.em.sourceType, 'em_week');
+  assert.equal(wf.pwc.price, 26312.85);
+  assert.equal(wf.em.emPoints, 936.49);
+  const byId = Object.fromEntries(wf.em.levels.map((l) => [l.id, l.price]));
+  assert.equal(byId['+1.0'], 27249.33);
+  assert.equal(byId['+0.5'], 26781.09);
+  assert.equal(byId['0.0'], 26312.85);
+  assert.equal(byId['-0.5'], 25844.6);
+  assert.equal(byId['-1.0'], 25376.36);
 });

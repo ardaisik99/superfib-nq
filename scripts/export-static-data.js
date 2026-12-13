@@ -15,6 +15,7 @@ import { fileURLToPath } from 'url';
 
 import { INSTRUMENT_LIST } from '../server/engine/instruments.js';
 import { fetchDailySeries, fetchIntradaySeries } from '../server/engine/yahoo.js';
+import { fetchEmWeekBoard } from '../server/engine/emWeek.js';
 import { fetchOptionChartsExpectedMove } from '../server/engine/optionsEm.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -83,6 +84,21 @@ async function exportAll() {
     }
   }
   fs.writeFileSync(volProxiesPath, JSON.stringify(volProxies), 'utf-8');
+
+  // 1b. Fetch live em-week.vercel.app board (exact PWC + EM for NDX/NQ, SPX/ES, QQQ, NVDA, SMH)
+  const emWeekPath = path.join(OUT_DIR, 'em_week.json');
+  const existingEmWeek = readExistingJson(emWeekPath);
+  try {
+    const emBoard = await fetchEmWeekBoard({ forceRefresh: true });
+    if (emBoard) {
+      fs.writeFileSync(emWeekPath, JSON.stringify(emBoard), 'utf-8');
+      console.log(`  ✓ em-week.vercel.app: expiry=${emBoard.expiry} (${emBoard.rows.length} products)`);
+    } else if (existingEmWeek) {
+      fs.writeFileSync(emWeekPath, JSON.stringify(existingEmWeek), 'utf-8');
+    }
+  } catch (err) {
+    console.warn(`  ! em-week.vercel.app fetch failed (${err.message})`);
+  }
 
   // 2. Fetch all 7 instruments
   const manifestEntries = [];

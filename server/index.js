@@ -11,6 +11,7 @@ import {
   parseBool,
   parseNum,
 } from './engine/analyzeCore.js';
+import { fetchEmWeekBoard } from './engine/emWeek.js';
 import { fetchOptionChartsExpectedMove } from './engine/optionsEm.js';
 import { computeCorrelationSnapshot } from './engine/correlation.js';
 import { runWalkForwardBacktest } from './engine/backtest.js';
@@ -73,12 +74,13 @@ app.get('/api/analyze', async (req, res) => {
     const inst = getInstrument(symbol);
     const forceRefresh = parseBool(req.query.forceRefresh, false);
 
-    const [dailySeries, hourlySeries, volSeries, optionsEmData] = await Promise.all([
+    const [dailySeries, hourlySeries, volSeries, emWeekData, optionsEmData] = await Promise.all([
       fetchDailySeries(inst.symbol, inst.type, { forceRefresh }),
       fetchIntradaySeries(inst.symbol, '1h', '60d', { forceRefresh }),
       inst.volSymbol
         ? fetchDailySeries(inst.volSymbol, 'INDEX', { forceRefresh }).catch(() => null)
         : Promise.resolve(null),
+      fetchEmWeekBoard({ forceRefresh }).catch(() => null),
       fetchOptionChartsExpectedMove(inst.symbol, { forceRefresh }).catch(() => null),
     ]);
 
@@ -87,6 +89,7 @@ app.get('/api/analyze', async (req, res) => {
       dailySeries,
       hourlySeries,
       volSeries,
+      emWeekData,
       optionsEmData,
       query: req.query,
       now: new Date(),
