@@ -123,7 +123,10 @@ bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sad
 float  i_poiTolPct  = input.float(0.10, "POI Çakışma Toleransı (%)", minval=0.02, maxval=0.50, step=0.02, group=GRP_FILT, tooltip="Bir SuperFib çizgisi/bölgesi POI'ye bu mesafe içindeyse çakışma etiketi alır. NQ'da %0.10 ≈ 26 puan.")
 bool   i_poiPDHL    = input.bool(true,  "POI: PDH / PDL & PWH / PWL", group=GRP_FILT)
 bool   i_poiSwing   = input.bool(true,  "POI: Alınmamış (Unswept) Swing H/L", group=GRP_FILT)
-bool   i_poiFvg     = input.bool(true,  "POI: Açık (Kapanmamış) FVG Bölgeleri", group=GRP_FILT)
+bool   i_fvg15m     = input.bool(true,  "POI: 15dk FVG (min %0.06)", group=GRP_FILT, tooltip="1dk/5dk küçük FVG gürültüleri alınmaz; en düşük 15dk ve üzeri anlamlı FVG'ler izlenir.")
+bool   i_fvg1h      = input.bool(true,  "POI: 1S FVG (min %0.08)", group=GRP_FILT)
+bool   i_fvg4h      = input.bool(true,  "POI: 4S FVG (min %0.10)", group=GRP_FILT)
+bool   i_fvg1d      = input.bool(true,  "POI: 1G FVG (min %0.12)", group=GRP_FILT)
 int    i_pivLen     = input.int(5,      "Swing Pivot Hassasiyeti (Sağ/Sol Mum)", minval=2, maxval=20, group=GRP_FILT)
 
 string GRP_POOL = "2. SuperFib Havuzları & PWC"
@@ -210,30 +213,62 @@ if not na(pl)
         if array.size(swingLs) > 20
             array.shift(swingLs)
 
-// Açık (Kapanmamış) ICT FVG havuzu (son 16 açık boşluk)
-var array<float> fvgLo = array.new<float>()
-var array<float> fvgHi = array.new<float>()
-if bar_index >= 2
-    // Kapanmış FVG'leri temizle
-    int fi = array.size(fvgLo) - 1
-    while fi >= 0
-        float flo = array.get(fvgLo, fi)
-        float fhi = array.get(fvgHi, fi)
-        float fmid = (flo + fhi) * 0.5
-        if low <= fmid and high >= fmid
-            array.remove(fvgLo, fi)
-            array.remove(fvgHi, fi)
-        fi -= 1
-    // Yeni Bullish / Bearish FVG ekle (anlamlı boşluk >= %0.03)
-    if low > high[2] and (low - high[2]) / math.max(close, 1.0) >= 0.0003
-        array.push(fvgLo, high[2])
-        array.push(fvgHi, low)
-    else if high < low[2] and (low[2] - high) / math.max(close, 1.0) >= 0.0003
-        array.push(fvgLo, high)
-        array.push(fvgHi, low[2])
-    if array.size(fvgLo) > 16
-        array.shift(fvgLo)
-        array.shift(fvgHi)
+// Açık (Kapanmamış) HTF FVG havuzları: SADECE 15dk / 1S / 4S / 1G (1dk/5dk gürültüsü YOK, 0 request.security!)
+int chartSec = timeframe.in_seconds()
+
+f_track_htf_fvg(simple string tfStr, simple float minGapPct, array<float> loArr, array<float> hiArr) =>
+    var float cH = na
+    var float cL = na
+    var float p1H = na
+    var float p1L = na
+    var float p2H = na
+    var float p2L = na
+    bool tfChg   = timeframe.change(tfStr)
+    bool tfValid = timeframe.in_seconds(tfStr) >= chartSec
+    if tfValid
+        // Kapanmış (orta noktası dolmuş) FVG'leri sil
+        int fi = array.size(loArr) - 1
+        while fi >= 0
+            float fmid = (array.get(loArr, fi) + array.get(hiArr, fi)) * 0.5
+            if low <= fmid and high >= fmid
+                array.remove(loArr, fi)
+                array.remove(hiArr, fi)
+            fi -= 1
+        if tfChg
+            if not na(cH) and not na(p2H)
+                if cL > p2H and (cL - p2H) / math.max(cL, 1.0) * 100.0 >= minGapPct
+                    array.push(loArr, p2H)
+                    array.push(hiArr, cL)
+                else if cH < p2L and (p2L - cH) / math.max(p2L, 1.0) * 100.0 >= minGapPct
+                    array.push(loArr, cH)
+                    array.push(hiArr, p2L)
+                if array.size(loArr) > 12
+                    array.shift(loArr)
+                    array.shift(hiArr)
+            p2H := p1H
+            p2L := p1L
+            p1H := cH
+            p1L := cL
+            cH := high
+            cL := low
+        else
+            cH := na(cH) ? high : math.max(cH, high)
+            cL := na(cL) ? low  : math.min(cL, low)
+    true
+
+var array<float> f15Lo = array.new<float>()
+var array<float> f15Hi = array.new<float>()
+var array<float> f60Lo = array.new<float>()
+var array<float> f60Hi = array.new<float>()
+var array<float> f240Lo = array.new<float>()
+var array<float> f240Hi = array.new<float>()
+var array<float> fDLo = array.new<float>()
+var array<float> fDHi = array.new<float>()
+
+f_track_htf_fvg("15",  0.06, f15Lo,  f15Hi)
+f_track_htf_fvg("60",  0.08, f60Lo,  f60Hi)
+f_track_htf_fvg("240", 0.10, f240Lo, f240Hi)
+f_track_htf_fvg("D",   0.12, fDLo,   fDHi)
 
 // ============================================================================
 // ÇİZİM & POI EŞLEŞTİRME YARDIMCILARI
@@ -256,7 +291,16 @@ f_collect_batch(array<float> outPx, array<int> outPl, array<string> outTg, array
             array.push(outPl, pl)
             array.push(outTg, array.get(tgs, i))
 
-f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, bool useFvg, float pwcVal, float vPdh, float vPdl, float vPwh, float vPwl, array<float> sHs, array<float> sLs, array<float> fLo, array<float> fHi) =>
+f_fvg_overlaps(array<float> fLo, array<float> fHi, float loT, float hiT) =>
+    bool res = false
+    if array.size(fLo) > 0
+        for i = 0 to array.size(fLo) - 1
+            if array.get(fHi, i) >= loT and array.get(fLo, i) <= hiT
+                res := true
+                break
+    res
+
+f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, bool u15, bool u1h, bool u4h, bool u1d, float pwcVal, float vPdh, float vPdl, float vPwh, float vPwl, array<float> sHs, array<float> sLs, array<float> lo15, array<float> hi15, array<float> lo60, array<float> hi60, array<float> lo240, array<float> hi240, array<float> loD, array<float> hiD) =>
     float mid = (zLo + zHi) * 0.5
     float tol = mid * tolPct / 100.0
     float loT = zLo - tol
@@ -273,14 +317,17 @@ f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, boo
             hit := hit == "" ? "PWH" : hit + "+PWH"
         if not na(vPwl) and vPwl >= loT and vPwl <= hiT
             hit := hit == "" ? "PWL" : hit + "+PWL"
-    if useFvg and array.size(fLo) > 0
-        bool fvgHit = false
-        for i = 0 to array.size(fLo) - 1
-            if array.get(fHi, i) >= loT and array.get(fLo, i) <= hiT
-                fvgHit := true
-                break
-        if fvgHit
-            hit := hit == "" ? "FVG" : hit + "+FVG"
+    string fvgTag = ""
+    if u1d and f_fvg_overlaps(loD, hiD, loT, hiT)
+        fvgTag := "1G FVG"
+    else if u4h and f_fvg_overlaps(lo240, hi240, loT, hiT)
+        fvgTag := "4S FVG"
+    else if u1h and f_fvg_overlaps(lo60, hi60, loT, hiT)
+        fvgTag := "1S FVG"
+    else if u15 and f_fvg_overlaps(lo15, hi15, loT, hiT)
+        fvgTag := "15dk FVG"
+    if fvgTag != ""
+        hit := hit == "" ? fvgTag : hit + "+" + fvgTag
     if useSwing and hit == ""
         bool swH = false
         if array.size(sHs) > 0
@@ -386,7 +433,7 @@ ${batchBlocks.join('\n')}
                     else
                         merging := false
 
-            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiSwing, i_poiFvg, i_pwcVal, pdh, pdl, pwh, pwl, swingHs, swingLs, fvgLo, fvgHi)
+            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, i_pwcVal, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
             bool shouldDraw = not i_poiOnly or poiHit != "" or zPl == 3
 
             if shouldDraw

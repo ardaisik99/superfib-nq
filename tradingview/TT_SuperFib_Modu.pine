@@ -14,7 +14,10 @@ bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sad
 float  i_poiTolPct  = input.float(0.10, "POI Çakışma Toleransı (%)", minval=0.02, maxval=0.50, step=0.02, group=GRP_FILT, tooltip="Bir SuperFib çizgisi/bölgesi POI'ye bu mesafe içindeyse çakışma etiketi alır. NQ'da %0.10 ≈ 26 puan.")
 bool   i_poiPDHL    = input.bool(true,  "POI: PDH / PDL & PWH / PWL", group=GRP_FILT)
 bool   i_poiSwing   = input.bool(true,  "POI: Alınmamış (Unswept) Swing H/L", group=GRP_FILT)
-bool   i_poiFvg     = input.bool(true,  "POI: Açık (Kapanmamış) FVG Bölgeleri", group=GRP_FILT)
+bool   i_fvg15m     = input.bool(true,  "POI: 15dk FVG (min %0.06)", group=GRP_FILT, tooltip="1dk/5dk küçük FVG gürültüleri alınmaz; en düşük 15dk ve üzeri anlamlı FVG'ler izlenir.")
+bool   i_fvg1h      = input.bool(true,  "POI: 1S FVG (min %0.08)", group=GRP_FILT)
+bool   i_fvg4h      = input.bool(true,  "POI: 4S FVG (min %0.10)", group=GRP_FILT)
+bool   i_fvg1d      = input.bool(true,  "POI: 1G FVG (min %0.12)", group=GRP_FILT)
 int    i_pivLen     = input.int(5,      "Swing Pivot Hassasiyeti (Sağ/Sol Mum)", minval=2, maxval=20, group=GRP_FILT)
 
 string GRP_POOL = "2. SuperFib Havuzları & PWC"
@@ -101,30 +104,62 @@ if not na(pl)
         if array.size(swingLs) > 20
             array.shift(swingLs)
 
-// Açık (Kapanmamış) ICT FVG havuzu (son 16 açık boşluk)
-var array<float> fvgLo = array.new<float>()
-var array<float> fvgHi = array.new<float>()
-if bar_index >= 2
-    // Kapanmış FVG'leri temizle
-    int fi = array.size(fvgLo) - 1
-    while fi >= 0
-        float flo = array.get(fvgLo, fi)
-        float fhi = array.get(fvgHi, fi)
-        float fmid = (flo + fhi) * 0.5
-        if low <= fmid and high >= fmid
-            array.remove(fvgLo, fi)
-            array.remove(fvgHi, fi)
-        fi -= 1
-    // Yeni Bullish / Bearish FVG ekle (anlamlı boşluk >= %0.03)
-    if low > high[2] and (low - high[2]) / math.max(close, 1.0) >= 0.0003
-        array.push(fvgLo, high[2])
-        array.push(fvgHi, low)
-    else if high < low[2] and (low[2] - high) / math.max(close, 1.0) >= 0.0003
-        array.push(fvgLo, high)
-        array.push(fvgHi, low[2])
-    if array.size(fvgLo) > 16
-        array.shift(fvgLo)
-        array.shift(fvgHi)
+// Açık (Kapanmamış) HTF FVG havuzları: SADECE 15dk / 1S / 4S / 1G (1dk/5dk gürültüsü YOK, 0 request.security!)
+int chartSec = timeframe.in_seconds()
+
+f_track_htf_fvg(simple string tfStr, simple float minGapPct, array<float> loArr, array<float> hiArr) =>
+    var float cH = na
+    var float cL = na
+    var float p1H = na
+    var float p1L = na
+    var float p2H = na
+    var float p2L = na
+    bool tfChg   = timeframe.change(tfStr)
+    bool tfValid = timeframe.in_seconds(tfStr) >= chartSec
+    if tfValid
+        // Kapanmış (orta noktası dolmuş) FVG'leri sil
+        int fi = array.size(loArr) - 1
+        while fi >= 0
+            float fmid = (array.get(loArr, fi) + array.get(hiArr, fi)) * 0.5
+            if low <= fmid and high >= fmid
+                array.remove(loArr, fi)
+                array.remove(hiArr, fi)
+            fi -= 1
+        if tfChg
+            if not na(cH) and not na(p2H)
+                if cL > p2H and (cL - p2H) / math.max(cL, 1.0) * 100.0 >= minGapPct
+                    array.push(loArr, p2H)
+                    array.push(hiArr, cL)
+                else if cH < p2L and (p2L - cH) / math.max(p2L, 1.0) * 100.0 >= minGapPct
+                    array.push(loArr, cH)
+                    array.push(hiArr, p2L)
+                if array.size(loArr) > 12
+                    array.shift(loArr)
+                    array.shift(hiArr)
+            p2H := p1H
+            p2L := p1L
+            p1H := cH
+            p1L := cL
+            cH := high
+            cL := low
+        else
+            cH := na(cH) ? high : math.max(cH, high)
+            cL := na(cL) ? low  : math.min(cL, low)
+    true
+
+var array<float> f15Lo = array.new<float>()
+var array<float> f15Hi = array.new<float>()
+var array<float> f60Lo = array.new<float>()
+var array<float> f60Hi = array.new<float>()
+var array<float> f240Lo = array.new<float>()
+var array<float> f240Hi = array.new<float>()
+var array<float> fDLo = array.new<float>()
+var array<float> fDHi = array.new<float>()
+
+f_track_htf_fvg("15",  0.06, f15Lo,  f15Hi)
+f_track_htf_fvg("60",  0.08, f60Lo,  f60Hi)
+f_track_htf_fvg("240", 0.10, f240Lo, f240Hi)
+f_track_htf_fvg("D",   0.12, fDLo,   fDHi)
 
 // ============================================================================
 // ÇİZİM & POI EŞLEŞTİRME YARDIMCILARI
@@ -147,7 +182,16 @@ f_collect_batch(array<float> outPx, array<int> outPl, array<string> outTg, array
             array.push(outPl, pl)
             array.push(outTg, array.get(tgs, i))
 
-f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, bool useFvg, float pwcVal, float vPdh, float vPdl, float vPwh, float vPwl, array<float> sHs, array<float> sLs, array<float> fLo, array<float> fHi) =>
+f_fvg_overlaps(array<float> fLo, array<float> fHi, float loT, float hiT) =>
+    bool res = false
+    if array.size(fLo) > 0
+        for i = 0 to array.size(fLo) - 1
+            if array.get(fHi, i) >= loT and array.get(fLo, i) <= hiT
+                res := true
+                break
+    res
+
+f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, bool u15, bool u1h, bool u4h, bool u1d, float pwcVal, float vPdh, float vPdl, float vPwh, float vPwl, array<float> sHs, array<float> sLs, array<float> lo15, array<float> hi15, array<float> lo60, array<float> hi60, array<float> lo240, array<float> hi240, array<float> loD, array<float> hiD) =>
     float mid = (zLo + zHi) * 0.5
     float tol = mid * tolPct / 100.0
     float loT = zLo - tol
@@ -164,14 +208,17 @@ f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, boo
             hit := hit == "" ? "PWH" : hit + "+PWH"
         if not na(vPwl) and vPwl >= loT and vPwl <= hiT
             hit := hit == "" ? "PWL" : hit + "+PWL"
-    if useFvg and array.size(fLo) > 0
-        bool fvgHit = false
-        for i = 0 to array.size(fLo) - 1
-            if array.get(fHi, i) >= loT and array.get(fLo, i) <= hiT
-                fvgHit := true
-                break
-        if fvgHit
-            hit := hit == "" ? "FVG" : hit + "+FVG"
+    string fvgTag = ""
+    if u1d and f_fvg_overlaps(loD, hiD, loT, hiT)
+        fvgTag := "1G FVG"
+    else if u4h and f_fvg_overlaps(lo240, hi240, loT, hiT)
+        fvgTag := "4S FVG"
+    else if u1h and f_fvg_overlaps(lo60, hi60, loT, hiT)
+        fvgTag := "1S FVG"
+    else if u15 and f_fvg_overlaps(lo15, hi15, loT, hiT)
+        fvgTag := "15dk FVG"
+    if fvgTag != ""
+        hit := hit == "" ? fvgTag : hit + "+" + fvgTag
     if useSwing and hit == ""
         bool swH = false
         if array.size(sHs) > 0
@@ -230,15 +277,15 @@ if barstate.islast and bar_index != lastBar
     array<int>    allPl = array.new<int>()
     array<string> allTg = array.new<string>()
 
-    f_collect_batch(allPx, allPl, allTg, array.from(26435.00, 26399.00, 26378.38, 26505.50, 26520.00, 26586.00, 26284.63, 26274.00, 26260.00, 26231.50, 26682.50, 26712.50, 26141.75, 26751.25, 26107.00, 26922.25, 25943.00, 27000.88, 27034.00, 25834.75), array.from(2, 2, 1, 1, 2, 2, 2, 1, 2, 1, 1, 1, 2, 2, 2, 2, 1, 1, 2, 1), array.from("W 2x  26435.00", "W 2x  26399.00", "D 3x  26378.38", "D 3x  26505.50", "W 2x  26520.00", "W 2x  26586.00", "W 2x  26284.63", "D 3x  26274.00", "W 2x  26260.00", "D 3x  26231.50", "D 3x  26682.50", "D 3x  26712.50", "W 2x  26141.75", "W 2x  26751.25", "W 2x  26107.00", "W 2x  26922.25", "D 3x  25943.00", "D 3x  27000.88", "W 2x  27034.00", "D 3x  25834.75"), i_bandPct, i_showDW, i_showW, i_showD)
-    f_collect_batch(allPx, allPl, allTg, array.from(27048.81, 27067.75, 25798.75, 27078.75, 27129.00, 25733.25, 27155.50, 25717.50, 25693.00, 27195.00, 25670.00, 25654.75, 25637.50, 27238.75, 27270.50, 27339.25, 27373.75, 25487.63, 25444.75, 25354.50), array.from(2, 1, 1, 3, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 3, 2, 1), array.from("W 2x  27048.81", "D 3x  27067.75", "D 3x  25798.75", "D+W ★  27078.75", "D 3x  27129.00", "D 3x  25733.25", "D 3x  27155.50", "W 2x  25717.50", "D 3x  25693.00", "D 3x  27195.00", "D 3x  25670.00", "W 3x  25654.75", "D 4x  25637.50", "D 4x  27238.75", "D 3x  27270.50", "D 3x  27339.25", "D 3x  27373.75", "D+W ★  25487.63", "W 2x  25444.75", "D 5x  25354.50"), i_bandPct, i_showDW, i_showW, i_showD)
-    f_collect_batch(allPx, allPl, allTg, array.from(27536.25, 27542.50, 25316.63, 27570.25, 27579.50, 25291.75, 25275.00, 25245.00, 25202.50, 27674.00, 27795.00, 25059.75, 25034.00, 28060.25, 24804.75, 24778.75, 24750.75, 24726.75, 24686.50, 24667.81), array.from(1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1), array.from("D 3x  27536.25", "D 3x  27542.50", "W 2x  25316.63", "W 2x  27570.25", "W 2x  27579.50", "D 3x  25291.75", "D 3x  25275.00", "D 3x  25245.00", "D 3x  25202.50", "D 3x  27674.00", "D 4x  27795.00", "D 3x  25059.75", "D 4x  25034.00", "W 2x  28060.25", "W 2x  24804.75", "W 2x  24778.75", "D 3x  24750.75", "D 4x  24726.75", "D 3x  24686.50", "D 3x  24667.81"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(26435.00, 26399.00, 26378.38, 26505.50, 26520.00, 26284.63, 26586.00, 26274.00, 26260.00, 26231.50, 26682.50, 26712.50, 26141.75, 26751.25, 26107.00, 25943.00, 26922.25, 27000.88, 25834.75, 27034.00), array.from(2, 2, 1, 1, 2, 2, 2, 1, 2, 1, 1, 1, 2, 2, 2, 1, 2, 1, 1, 2), array.from("W 2x  26435.00", "W 2x  26399.00", "D 3x  26378.38", "D 3x  26505.50", "W 2x  26520.00", "W 2x  26284.63", "W 2x  26586.00", "D 3x  26274.00", "W 2x  26260.00", "D 3x  26231.50", "D 3x  26682.50", "D 3x  26712.50", "W 2x  26141.75", "W 2x  26751.25", "W 2x  26107.00", "D 3x  25943.00", "W 2x  26922.25", "D 3x  27000.88", "D 3x  25834.75", "W 2x  27034.00"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(27048.81, 25798.75, 27067.75, 27078.75, 25733.25, 27129.00, 25717.50, 27155.50, 25693.00, 25670.00, 27195.00, 25654.75, 25637.50, 27238.75, 27270.50, 27339.25, 27373.75, 25487.63, 25444.75, 25354.50), array.from(2, 1, 1, 3, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 3, 2, 1), array.from("W 2x  27048.81", "D 3x  25798.75", "D 3x  27067.75", "D+W ★  27078.75", "D 3x  25733.25", "D 3x  27129.00", "W 2x  25717.50", "D 3x  27155.50", "D 3x  25693.00", "D 3x  25670.00", "D 3x  27195.00", "W 3x  25654.75", "D 4x  25637.50", "D 4x  27238.75", "D 3x  27270.50", "D 3x  27339.25", "D 3x  27373.75", "D+W ★  25487.63", "W 2x  25444.75", "D 5x  25354.50"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(27536.25, 27542.50, 25316.63, 27570.25, 25291.75, 27579.50, 25275.00, 25245.00, 25202.50, 27674.00, 27795.00, 25059.75, 25034.00, 24804.75, 28060.25, 24778.75, 24750.75, 24726.75, 24686.50, 24667.81), array.from(1, 1, 2, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1), array.from("D 3x  27536.25", "D 3x  27542.50", "W 2x  25316.63", "W 2x  27570.25", "D 3x  25291.75", "W 2x  27579.50", "D 3x  25275.00", "D 3x  25245.00", "D 3x  25202.50", "D 3x  27674.00", "D 4x  27795.00", "D 3x  25059.75", "D 4x  25034.00", "W 2x  24804.75", "W 2x  28060.25", "W 2x  24778.75", "D 3x  24750.75", "D 4x  24726.75", "D 3x  24686.50", "D 3x  24667.81"), i_bandPct, i_showDW, i_showW, i_showD)
     f_collect_batch(allPx, allPl, allTg, array.from(24646.00, 24641.75, 28237.38, 28261.25, 28279.25, 24476.75, 24444.00, 24435.94, 24409.44, 24342.25, 24308.75, 24263.75, 24231.75, 24221.63, 24120.00, 24108.75, 24043.00, 24026.38, 23986.50, 23956.25), array.from(2, 3, 2, 2, 2, 2, 1, 1, 2, 2, 1, 2, 1, 2, 2, 2, 1, 1, 1, 1), array.from("W 2x  24646.00", "D+W ★  24641.75", "W 2x  28237.38", "W 2x  28261.25", "W 2x  28279.25", "W 2x  24476.75", "D 3x  24444.00", "D 3x  24435.94", "W 2x  24409.44", "W 2x  24342.25", "D 3x  24308.75", "W 2x  24263.75", "D 3x  24231.75", "W 2x  24221.63", "W 2x  24120.00", "W 2x  24108.75", "D 3x  24043.00", "D 3x  24026.38", "D 3x  23986.50", "D 3x  23956.25"), i_bandPct, i_showDW, i_showW, i_showD)
-    f_collect_batch(allPx, allPl, allTg, array.from(23845.00, 29076.50, 23792.75, 23772.50, 23761.25, 23739.75, 23689.00, 29195.00, 23637.25, 23621.25, 23536.88, 23532.00, 23526.00, 23515.00, 23479.00, 23425.88, 23380.50, 23367.00, 23306.75, 23256.00), array.from(1, 1, 3, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1), array.from("D 3x  23845.00", "D 3x  29076.50", "D+W ★  23792.75", "D 3x  23772.50", "D 3x  23761.25", "D 3x  23739.75", "D 3x  23689.00", "W 2x  29195.00", "D+W ★  23637.25", "D 3x  23621.25", "D 3x  23536.88", "D 3x  23532.00", "D 3x  23526.00", "D 3x  23515.00", "W 2x  23479.00", "D 3x  23425.88", "D 3x  23380.50", "D 3x  23367.00", "W 2x  23306.75", "D 3x  23256.00"), i_bandPct, i_showDW, i_showW, i_showD)
-    f_collect_batch(allPx, allPl, allTg, array.from(29631.00, 23234.13, 23206.50, 23148.50, 23062.50, 23047.50, 23045.19, 23032.00, 23027.38, 23025.25, 23009.50, 22990.75, 22961.50, 22958.75, 22939.25, 22934.75, 22892.50, 22881.50, 22859.75, 22850.00), array.from(1, 2, 1, 1, 1, 3, 2, 2, 2, 2, 2, 1, 3, 1, 3, 1, 1, 1, 2, 1), array.from("D 3x  29631.00", "W 2x  23234.13", "D 3x  23206.50", "D 3x  23148.50", "D 3x  23062.50", "D+W ★  23047.50", "W 2x  23045.19", "W 2x  23032.00", "W 2x  23027.38", "W 2x  23025.25", "W 2x  23009.50", "D 3x  22990.75", "D+W ★  22961.50", "D 3x  22958.75", "D+W ★  22939.25", "D 3x  22934.75", "D 3x  22892.50", "D 3x  22881.50", "W 2x  22859.75", "D 3x  22850.00"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(23845.00, 23792.75, 29076.50, 23772.50, 23761.25, 23739.75, 23689.00, 29195.00, 23637.25, 23621.25, 23536.88, 23532.00, 23526.00, 23515.00, 23479.00, 23425.88, 23380.50, 23367.00, 23306.75, 23256.00), array.from(1, 3, 1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1), array.from("D 3x  23845.00", "D+W ★  23792.75", "D 3x  29076.50", "D 3x  23772.50", "D 3x  23761.25", "D 3x  23739.75", "D 3x  23689.00", "W 2x  29195.00", "D+W ★  23637.25", "D 3x  23621.25", "D 3x  23536.88", "D 3x  23532.00", "D 3x  23526.00", "D 3x  23515.00", "W 2x  23479.00", "D 3x  23425.88", "D 3x  23380.50", "D 3x  23367.00", "W 2x  23306.75", "D 3x  23256.00"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(23234.13, 29631.00, 23206.50, 23148.50, 23062.50, 23047.50, 23045.19, 23032.00, 23027.38, 23025.25, 23009.50, 22990.75, 22961.50, 22958.75, 22939.25, 22934.75, 22892.50, 22881.50, 22859.75, 22850.00), array.from(2, 1, 1, 1, 1, 3, 2, 2, 2, 2, 2, 1, 3, 1, 3, 1, 1, 1, 2, 1), array.from("W 2x  23234.13", "D 3x  29631.00", "D 3x  23206.50", "D 3x  23148.50", "D 3x  23062.50", "D+W ★  23047.50", "W 2x  23045.19", "W 2x  23032.00", "W 2x  23027.38", "W 2x  23025.25", "W 2x  23009.50", "D 3x  22990.75", "D+W ★  22961.50", "D 3x  22958.75", "D+W ★  22939.25", "D 3x  22934.75", "D 3x  22892.50", "D 3x  22881.50", "W 2x  22859.75", "D 3x  22850.00"), i_bandPct, i_showDW, i_showW, i_showD)
     f_collect_batch(allPx, allPl, allTg, array.from(22816.00, 22795.63, 22782.00, 22772.75, 22769.50, 22751.25, 22745.75, 22709.25, 22703.25, 22694.00, 22670.25, 22653.50, 22614.38, 22606.31, 22590.00, 22556.00, 22512.50, 22502.00, 22489.00, 22488.75), array.from(1, 1, 1, 1, 1, 3, 2, 1, 1, 1, 2, 1, 1, 2, 1, 3, 1, 2, 1, 1), array.from("D 3x  22816.00", "D 3x  22795.63", "D 3x  22782.00", "D 3x  22772.75", "D 3x  22769.50", "D+W ★  22751.25", "W 2x  22745.75", "D 3x  22709.25", "D 3x  22703.25", "D 3x  22694.00", "W 2x  22670.25", "D 3x  22653.50", "D 3x  22614.38", "W 2x  22606.31", "D 3x  22590.00", "D+W ★  22556.00", "D 3x  22512.50", "W 2x  22502.00", "D 3x  22489.00", "D 3x  22488.75"), i_bandPct, i_showDW, i_showW, i_showD)
-    f_collect_batch(allPx, allPl, allTg, array.from(22472.75, 22432.50, 22402.75, 22385.00, 22361.25, 30536.00, 22294.25, 22276.00, 22213.75, 30663.75, 22183.13, 30765.00, 22107.00, 22096.00, 22069.38, 22004.75, 21976.50, 21966.00, 21957.50, 21953.75), array.from(1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 1, 2, 2, 1, 3, 1, 1, 1, 1), array.from("D 3x  22472.75", "D 3x  22432.50", "D 3x  22402.75", "D 3x  22385.00", "W 2x  22361.25", "M 2x  30536.00", "D 3x  22294.25", "D 4x  22276.00", "D 3x  22213.75", "D 3x  30663.75", "D 3x  22183.13", "D 3x  30765.00", "W 2x  22107.00", "W 2x  22096.00", "D 3x  22069.38", "D+W ★  22004.75", "D 3x  21976.50", "D 3x  21966.00", "D 3x  21957.50", "D 3x  21953.75"), i_bandPct, i_showDW, i_showW, i_showD)
-    f_collect_batch(allPx, allPl, allTg, array.from(21894.50, 21875.00, 21874.50, 21801.25, 21777.50, 21729.50, 21716.00, 21694.00, 21683.50), array.from(1, 1, 1, 3, 1, 1, 1, 1, 1), array.from("D 4x  21894.50", "D 3x  21875.00", "D 3x  21874.50", "D+W ★  21801.25", "D 3x  21777.50", "D 3x  21729.50", "D 3x  21716.00", "D 3x  21694.00", "D 3x  21683.50"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(22472.75, 22432.50, 22402.75, 22385.00, 22361.25, 30536.00, 22294.25, 22276.00, 22213.75, 30663.75, 22183.13, 22107.00, 30765.00, 22096.00, 22069.38, 22004.75, 21976.50, 21966.00, 21957.50, 21953.75), array.from(1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 1), array.from("D 3x  22472.75", "D 3x  22432.50", "D 3x  22402.75", "D 3x  22385.00", "W 2x  22361.25", "M 2x  30536.00", "D 3x  22294.25", "D 4x  22276.00", "D 3x  22213.75", "D 3x  30663.75", "D 3x  22183.13", "W 2x  22107.00", "D 3x  30765.00", "W 2x  22096.00", "D 3x  22069.38", "D+W ★  22004.75", "D 3x  21976.50", "D 3x  21966.00", "D 3x  21957.50", "D 3x  21953.75"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(21894.50, 21875.00, 21874.50, 21801.25, 21777.50, 21729.50, 21716.00, 21694.00, 21676.19), array.from(1, 1, 1, 3, 1, 1, 1, 1, 3), array.from("D 4x  21894.50", "D 3x  21875.00", "D 3x  21874.50", "D+W ★  21801.25", "D 3x  21777.50", "D 3x  21729.50", "D 3x  21716.00", "D 3x  21694.00", "D+W ★  21676.19"), i_bandPct, i_showDW, i_showW, i_showD)
 
     int n = array.size(allPx)
     if n > 0
@@ -285,7 +332,7 @@ if barstate.islast and bar_index != lastBar
                     else
                         merging := false
 
-            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiSwing, i_poiFvg, i_pwcVal, pdh, pdl, pwh, pwl, swingHs, swingLs, fvgLo, fvgHi)
+            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, i_pwcVal, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
             bool shouldDraw = not i_poiOnly or poiHit != "" or zPl == 3
 
             if shouldDraw
