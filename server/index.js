@@ -16,6 +16,7 @@ import { fetchOptionChartsExpectedMove } from './engine/optionsEm.js';
 import { computeCorrelationSnapshot } from './engine/correlation.js';
 import { runWalkForwardBacktest } from './engine/backtest.js';
 import { fetchDailySeries, fetchIntradaySeries } from './engine/yahoo.js';
+import pineAllHandler from '../api/pine-all.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '../dist');
@@ -67,6 +68,8 @@ app.get('/api/chart-bars', async (req, res) => {
     res.status(503).json({ error: err.message || 'Grafik mumları alınamadı.' });
   }
 });
+
+app.get('/api/pine-all', (req, res) => pineAllHandler(req, res));
 
 app.get('/api/analyze', async (req, res) => {
   try {

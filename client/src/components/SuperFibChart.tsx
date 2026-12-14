@@ -52,8 +52,11 @@ import {
   type MeasureState,
   type UserHLine,
 } from './SuperFibPrimitive';
-import { apiChartBars } from '../api/clientApi';
-import { generateTradingViewPineScript } from '../utils/pineGenerator';
+import { apiChartBars, apiPineAll } from '../api/clientApi';
+import {
+  generateMultiSymbolPineScript,
+  generateTradingViewPineScript,
+} from '../utils/pineGenerator';
 
 type ChartTimeframe = '15m' | '1h' | '4h' | '1d' | '1wk' | '1mo';
 type ActiveTool = 'cursor' | 'measure' | 'hline';
@@ -181,21 +184,37 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   const [hoveredLevel, setHoveredLevel] = useState<SuperFibLevel | null>(null);
   const [userLines, setUserLines] = useState<UserHLine[]>([]);
   const [measure, setMeasure] = useState<MeasureState | null>(null);
-  const [pineCopied, setPineCopied] = useState<boolean>(false);
+  const [pineCopied, setPineCopied] = useState<string | null>(null);
+  const [pineLoading, setPineLoading] = useState<boolean>(false);
 
   const handleCopyPineScript = async () => {
-    const asOfDate =
-      bars.length > 0 ? bars[bars.length - 1].date : new Date().toISOString().slice(0, 10);
-    const code = generateTradingViewPineScript({
-      symbol,
-      mode,
-      levels: chartLevels,
-      currentPrice,
-      pwcPrice: weeklyFramework.pwc?.price ?? null,
-      emPoints: weeklyFramework.em?.emPoints ?? null,
-      decimals,
-      asOfDate,
-    });
+    if (pineLoading) return;
+    setPineLoading(true);
+    let code = '';
+    let copiedLabel = 'Kopyalandı';
+    try {
+      const allData = await apiPineAll(mode);
+      if (allData.instruments && allData.instruments.length > 0) {
+        code = generateMultiSymbolPineScript(allData.instruments, mode);
+        copiedLabel = `Kopyalandı (${allData.instruments.length} Enstrüman)`;
+      }
+    } catch {
+      // Graceful single-symbol fallback if multi-symbol API is temporarily unavailable
+    }
+    if (!code) {
+      const asOfDate =
+        bars.length > 0 ? bars[bars.length - 1].date : new Date().toISOString().slice(0, 10);
+      code = generateTradingViewPineScript({
+        symbol,
+        mode,
+        levels: chartLevels,
+        currentPrice,
+        pwcPrice: weeklyFramework.pwc?.price ?? null,
+        emPoints: weeklyFramework.em?.emPoints ?? null,
+        decimals,
+        asOfDate,
+      });
+    }
     try {
       await navigator.clipboard.writeText(code);
     } catch {
@@ -208,8 +227,9 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
       document.execCommand('copy');
       document.body.removeChild(ta);
     }
-    setPineCopied(true);
-    setTimeout(() => setPineCopied(false), 2500);
+    setPineLoading(false);
+    setPineCopied(copiedLabel);
+    setTimeout(() => setPineCopied(null), 3000);
   };
 
   const activeToolRef = useRef<ActiveTool>(activeTool);
@@ -832,11 +852,18 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
           <button
             className={`ghost-btn ${pineCopied ? 'active' : ''}`}
             onClick={handleCopyPineScript}
-            title="Sitedeki bu seviyeleri hesaplamasız TradingView Pine Script v5 kodu olarak kopyala"
+            disabled={pineLoading}
+            title="Sitedeki tüm 7 enstrüman (NQ, ES, SPX, NVDA, TSLA, QQQ, SMH) için otomatik tanıyan tek TradingView Pine Script v5 indikatörünü kopyala"
             style={pineCopied ? { color: '#089981', background: '#ecfdf5' } : undefined}
           >
-            {pineCopied ? <Check size={14} /> : <Code2 size={14} />}
-            <span>{pineCopied ? 'Kopyalandı' : 'Pine Kodu'}</span>
+            {pineLoading ? (
+              <RefreshCw size={14} className="spin" />
+            ) : pineCopied ? (
+              <Check size={14} />
+            ) : (
+              <Code2 size={14} />
+            )}
+            <span>{pineLoading ? 'Hazırlanıyor…' : pineCopied || 'Pine Kodu'}</span>
           </button>
         </div>
 

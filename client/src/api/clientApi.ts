@@ -342,3 +342,36 @@ export async function apiBacktest(args: {
     },
   } as unknown as BacktestResponse;
 }
+
+export interface PineAllInstrumentBundle {
+  symbol: string;
+  shortName: string;
+  decimals: number;
+  currentPrice: number;
+  pwcPrice: number | null;
+  emPoints: number | null;
+  asOfDate: string;
+  levels: Array<{
+    price: number;
+    ttPool?: 'D' | 'W' | 'M' | 'D+W' | 'W+M' | 'D+M' | 'D+W+M';
+    dominantTf: 'M' | 'W' | 'D';
+    repeatCount?: number;
+    rank: number;
+  }>;
+}
+
+export interface PineAllResponse {
+  mode: 'tt' | 'classic' | 'weighted';
+  generatedAt: string;
+  instruments: PineAllInstrumentBundle[];
+}
+
+export async function apiPineAll(mode: 'tt' | 'classic' | 'weighted'): Promise<PineAllResponse> {
+  if (!IS_STATIC_MODE) {
+    const res = await fetch(`/api/pine-all?mode=${encodeURIComponent(mode)}`);
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Çoklu enstrüman Pine verisi alınamadı');
+    return json as PineAllResponse;
+  }
+  throw new Error('Static modda çoklu enstrüman uç noktası desteklenmiyor');
+}
