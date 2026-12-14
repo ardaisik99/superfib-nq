@@ -74,14 +74,14 @@ interface SuperFibChartProps {
   onChangeWeekKey: (weekKey: string) => void;
   showSuperFib: boolean;
   onToggleSuperFib: () => void;
+  showTTConfluence: boolean;
+  onToggleTTConfluence: () => void;
   showTTDaily: boolean;
   onToggleTTDaily: () => void;
   showTTWeekly: boolean;
   onToggleTTWeekly: () => void;
   showTTMonthly: boolean;
   onToggleTTMonthly: () => void;
-  ttMajorOnly: boolean;
-  onToggleTTMajorOnly: () => void;
   weightedTop12Only: boolean;
   onToggleWeightedTop12: () => void;
   showEM: boolean;
@@ -133,14 +133,14 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   onChangeWeekKey,
   showSuperFib,
   onToggleSuperFib,
+  showTTConfluence,
+  onToggleTTConfluence,
   showTTDaily,
   onToggleTTDaily,
   showTTWeekly,
   onToggleTTWeekly,
   showTTMonthly,
   onToggleTTMonthly,
-  ttMajorOnly,
-  onToggleTTMajorOnly,
   weightedTop12Only,
   onToggleWeightedTop12,
   showEM,
@@ -223,19 +223,15 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   onSelectLevelRef.current = onSelectLevel;
 
   // Authentic mode-based level filtering (100% verified TT rules):
-  // - TT Modu (`AdioAesa/superfib`): separate Monthly (2x+), Weekly (2x+), Daily (3x+) toggles + confluence focus.
+  // - TT Modu (`AdioAesa/superfib`): 4 fully independent ON/OFF toggles: Çakışma ★, Monthly, Weekly, Daily.
   // - Ağırlıklı (`nq-superfib-levels.vercel.app`): `Yakın Top 12` selects the 12 strongest zones within ±4.5%.
   // - Klasik: full filtered levels ranked cleanly by repeat count.
   const chartLevels = useMemo(() => {
     if (mode === 'tt') {
-      if (ttMajorOnly) {
-        const strong = levels.filter((lv) => lv.isMajor || (lv.ttPool && lv.ttPool.includes('+')));
-        return strong.length > 0 ? strong : levels.slice(0, 12);
-      }
-      if (!showTTDaily && !showTTWeekly && !showTTMonthly) return [];
+      if (!showTTConfluence && !showTTMonthly && !showTTWeekly && !showTTDaily) return [];
       return levels.filter((lv) => {
         const pool = lv.ttPool || 'D';
-        if (pool.includes('+')) return showTTDaily || showTTWeekly || showTTMonthly;
+        if (pool.includes('+')) return showTTConfluence;
         if (pool === 'M') return showTTMonthly;
         if (pool === 'W') return showTTWeekly;
         return showTTDaily;
@@ -249,10 +245,10 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
       return [...near, ...rest].slice(0, 12);
     }
     return levels;
-  }, [levels, mode, showTTDaily, showTTWeekly, showTTMonthly, ttMajorOnly, weightedTop12Only]);
+  }, [levels, mode, showTTConfluence, showTTDaily, showTTWeekly, showTTMonthly, weightedTop12Only]);
 
   const effectiveShowSuperFib =
-    mode === 'tt' ? ttMajorOnly || showTTDaily || showTTWeekly || showTTMonthly : showSuperFib;
+    mode === 'tt' ? showTTConfluence || showTTDaily || showTTWeekly || showTTMonthly : showSuperFib;
 
   // Fetch candles for selected chart timeframe
   useEffect(() => {
@@ -898,48 +894,40 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
           {mode === 'tt' ? (
             <>
               <button
-                className={`ov-pill ${ttMajorOnly ? 'active-amber' : ''}`}
-                onClick={onToggleTTMajorOnly}
-                title="Yalnızca çakışan (D+W / W+M), Aylık 2x+, Haftalık 3x+ ve Günlük 4x+ seviyeleri göster"
+                className={`ov-pill ${showTTConfluence ? 'active-amber' : ''}`}
+                onClick={onToggleTTConfluence}
+                title="Çoklu zaman dilimi çakışmalarını (D+W ★ / W+M ★ / D+W+M ★) aç/kapa"
               >
                 <span className="ov-dot" style={{ background: '#d97706' }} />
-                <span>Çakışma / 4x+</span>
+                <span>Çakışma ★</span>
+                {showTTConfluence ? <Eye size={13} /> : <EyeOff size={13} />}
               </button>
               <button
-                className={`ov-pill ${!ttMajorOnly && showTTMonthly ? 'active-amber' : ''}`}
-                onClick={() => {
-                  if (ttMajorOnly) onToggleTTMajorOnly();
-                  else onToggleTTMonthly();
-                }}
+                className={`ov-pill ${showTTMonthly ? 'active-amber' : ''}`}
+                onClick={onToggleTTMonthly}
                 title="AdioAesa/superfib 5 Yıllık Aylık (Monthly 2x+) SuperFib çizgileri"
               >
                 <span className="ov-dot" style={{ background: '#ea580c' }} />
                 <span>Monthly</span>
-                {!ttMajorOnly && showTTMonthly ? <Eye size={13} /> : <EyeOff size={13} />}
+                {showTTMonthly ? <Eye size={13} /> : <EyeOff size={13} />}
               </button>
               <button
-                className={`ov-pill ${!ttMajorOnly && showTTWeekly ? 'active-red' : ''}`}
-                onClick={() => {
-                  if (ttMajorOnly) onToggleTTMajorOnly();
-                  else onToggleTTWeekly();
-                }}
+                className={`ov-pill ${showTTWeekly ? 'active-red' : ''}`}
+                onClick={onToggleTTWeekly}
                 title="AdioAesa/superfib Haftalık (Weekly 2x+) SuperFib çizgileri"
               >
                 <span className="ov-dot" style={{ background: '#dc2626' }} />
                 <span>Weekly</span>
-                {!ttMajorOnly && showTTWeekly ? <Eye size={13} /> : <EyeOff size={13} />}
+                {showTTWeekly ? <Eye size={13} /> : <EyeOff size={13} />}
               </button>
               <button
-                className={`ov-pill ${!ttMajorOnly && showTTDaily ? 'active-blue' : ''}`}
-                onClick={() => {
-                  if (ttMajorOnly) onToggleTTMajorOnly();
-                  else onToggleTTDaily();
-                }}
+                className={`ov-pill ${showTTDaily ? 'active-blue' : ''}`}
+                onClick={onToggleTTDaily}
                 title="AdioAesa/superfib Günlük (Daily 3x+) SuperFib çizgileri"
               >
                 <span className="ov-dot" style={{ background: '#2563eb' }} />
                 <span>Daily</span>
-                {!ttMajorOnly && showTTDaily ? <Eye size={13} /> : <EyeOff size={13} />}
+                {showTTDaily ? <Eye size={13} /> : <EyeOff size={13} />}
               </button>
             </>
           ) : (

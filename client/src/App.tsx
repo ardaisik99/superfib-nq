@@ -100,10 +100,10 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
 
   const [showSuperFib, setShowSuperFib] = useState<boolean>(true);
-  const [showTTDaily, setShowTTDaily] = useState<boolean>(false);
-  const [showTTWeekly, setShowTTWeekly] = useState<boolean>(true);
+  const [showTTConfluence, setShowTTConfluence] = useState<boolean>(true);
   const [showTTMonthly, setShowTTMonthly] = useState<boolean>(true);
-  const [ttMajorOnly, setTtMajorOnly] = useState<boolean>(false);
+  const [showTTWeekly, setShowTTWeekly] = useState<boolean>(true);
+  const [showTTDaily, setShowTTDaily] = useState<boolean>(false);
   const [weightedTop12Only, setWeightedTop12Only] = useState<boolean>(true);
   const [showEM, setShowEM] = useState<boolean>(true);
   const [showPWC, setShowPWC] = useState<boolean>(true);
@@ -572,14 +572,14 @@ export function App() {
                       }}
                       showSuperFib={showSuperFib}
                       onToggleSuperFib={() => setShowSuperFib((v) => !v)}
+                      showTTConfluence={showTTConfluence}
+                      onToggleTTConfluence={() => setShowTTConfluence((v) => !v)}
                       showTTDaily={showTTDaily}
                       onToggleTTDaily={() => setShowTTDaily((v) => !v)}
                       showTTWeekly={showTTWeekly}
                       onToggleTTWeekly={() => setShowTTWeekly((v) => !v)}
                       showTTMonthly={showTTMonthly}
                       onToggleTTMonthly={() => setShowTTMonthly((v) => !v)}
-                      ttMajorOnly={ttMajorOnly}
-                      onToggleTTMajorOnly={() => setTtMajorOnly((v) => !v)}
                       weightedTop12Only={weightedTop12Only}
                       onToggleWeightedTop12={() => setWeightedTop12Only((v) => !v)}
                       showEM={showEM}
