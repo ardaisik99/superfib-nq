@@ -130,16 +130,17 @@ function formatWeightedBatchCalls(
 }
 
 /**
- * Generates ONE All-in-One Multi-Symbol TradingView Pine Script v5 indicator covering ALL 7 instruments
+ * Generates ONE All-in-One Multi-Symbol TradingView Pine Script v6 indicator covering ALL 7 instruments
  * from our site (`NQ=F`, `ES=F`, `^GSPC / SPX`, `NVDA`, `TSLA`, `QQQ`, `SMH`)!
  *
  * - Automatically detects whichever chart you open on TradingView (`US Tech 100`, `NQ1!`, `ES1!`,
  *   `SPX`, `US 500`, `NVDA`, `TSLA`, `QQQ`, `SMH`) via `syminfo.ticker` + `syminfo.description`
  *   (plus manual dropdown override).
+ * - Includes toggleable "Ağırlık Modu" (wide yellow weighted zones) alongside TT Modu.
  * - Automatically loads that exact instrument's live SuperFib levels, live PWC, and live Weekly EM POI!
  * - Keeps all smart POI features: Zone Merging + Max Width Cap, Unswept Swing H/L, Multi-HTF FVGs
  *   (`15dk / 1S / 4S / 1G`), PDH/PDL, PWH/PWL, PWC, and invisible Weekly EM POI tagging.
- * - Zero `request.security`, zero lag (`barstate.islast` rendering only).
+ * - Strict Pine Script v6 compliant · Zero `request.security` · `barstate.islast` rendering only.
  */
 export function generateMultiSymbolPineScript(
   bundles: MultiSymbolPineBundle[],
@@ -193,22 +194,22 @@ export function generateMultiSymbolPineScript(
   const totalWtCount = bundles.reduce((s, b) => s + Math.min(24, b.weightedZones?.length || 0), 0);
   const defaultWeightMode = mode === 'weighted' ? 'true' : 'false';
 
-  return `//@version=5
+  return `//@version=6
 indicator("SuperFib ALL-IN-ONE — ${modeLabel} + Ağırlık (${asOfDate})", shorttitle="TT SuperFib ALL", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
 
 // ============================================================================
-// HEPSİ BİR ARADA ÇOKLU ENSTRÜMAN İNDİKATÖRÜ (7 Enstrüman · Otomatik Tanıma)
+// HEPSİ BİR ARADA ÇOKLU ENSTRÜMAN İNDİKATÖRÜ — PINE SCRIPT v6 (7 Enstrüman)
 // Desteklenenler: NQ=F (US Tech 100/NQ1!), ES=F (ES1!), SPX (US 500), NVDA, TSLA, QQQ, SMH
 // Mod 1 (Varsayılan): ${modeLabel} (${totalCount} Seviye) · Mod 2 (Ayarlardan Açılır): Ağırlık Modu (${totalWtCount} Sarı Bölge)
 // Kaynak: superfib-nq.vercel.app (${asOfDate}) · request.security YOK · 0 Kasma
 // ============================================================================
-string GRP_SYM = "0. Enstrüman & Çalışma Modu"
+const string GRP_SYM  = "0. Enstrüman & Çalışma Modu"
 string i_symMode    = input.string("Otomatik (Grafik Sembolü)", "Enstrüman Seçimi", options=["Otomatik (Grafik Sembolü)", "NQ=F", "ES=F", "SPX (^GSPC)", "NVDA", "TSLA", "QQQ", "SMH"], group=GRP_SYM, tooltip="Otomatik modda hangi grafiği açarsan (NQ/US Tech 100, ES, SPX/US 500, NVDA, TSLA, QQQ, SMH) onun SuperFib + PWC + EM verilerini anında yükler.")
 bool   i_weightMode = input.bool(${defaultWeightMode}, "Ağırlık Modu (Sarı Geniş Bölgeler)", group=GRP_SYM, tooltip="Açıldığında sitemizdeki Ağırlıklı SuperFib (1-2-3 zaman dilimi ağırlıklı) geniş sarı bölgeleri gösterir. Kapalıyken klasik TT Modu çalışır.")
 int    i_wtTopN     = input.int(12, "Ağırlık Modu: Gösterilecek Bölge Sayısı", minval=3, maxval=24, step=1, group=GRP_SYM, tooltip="Sitedeki 'Yakın Top 12' mantığıyla fiyata yakın en güçlü N geniş sarı bölgeyi çizer.")
 bool   i_wtCenterLn = input.bool(true, "Ağırlık Modu: Bölge Orta Çizgisi", group=GRP_SYM, tooltip="Geniş sarı kutunun tam ortasından ince kesikli merkez çizgisi geçirir.")
 
-string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
+const string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
 bool   i_mergeZones = input.bool(true,  "Yakın Çizgileri Tek Alan (Bölge) Yap", group=GRP_FILT)
 float  i_zoneGapPct = input.float(0.15, "Bölge Birleştirme Eşiği (%)", minval=0.02, maxval=1.00, step=0.01, group=GRP_FILT, tooltip="Birbirine bu yüzde içindeki yakın çizgileri tek yarı-şeffaf kutu yapar (%0.15 ≈ NQ 39p / SPX 10p / NVDA $0.19).")
 float  i_maxZonePct = input.float(0.25, "Maksimum Kutu Genişliği (%)", minval=0.05, maxval=1.50, step=0.05, group=GRP_FILT, tooltip="Zincirleme dev kutu oluşmaması için tek bölgenin üst sınır genişliği.")
@@ -223,7 +224,7 @@ bool   i_fvg4h      = input.bool(true,  "POI: 4S FVG (min %0.10)", group=GRP_FIL
 bool   i_fvg1d      = input.bool(true,  "POI: 1G FVG (min %0.12)", group=GRP_FILT)
 int    i_pivLen     = input.int(5,      "Swing Pivot Hassasiyeti (Sağ/Sol Mum)", minval=2, maxval=20, group=GRP_FILT)
 
-string GRP_POOL = "2. SuperFib Havuzları & PWC"
+const string GRP_POOL = "2. SuperFib Havuzları & PWC"
 bool   i_showDW    = input.bool(true,  "${lblGroup3}", group=GRP_POOL)
 bool   i_showW     = input.bool(true,  "${lblGroup2}", group=GRP_POOL)
 bool   i_showD     = input.bool(${baseMode === 'tt' ? 'false' : 'true'}, "${lblGroup1}", group=GRP_POOL)
@@ -232,7 +233,7 @@ float  i_pwcVal    = input.float(0.0,  "Manuel PWC (0 = Otomatik Siteden)", minv
 float  i_emPts     = input.float(0.0,  "Manuel EM Puanı (0 = Otomatik · Sadece POI)", minval=0.0, step=0.01, group=GRP_POOL)
 float  i_bandPct   = input.float(8.5,  "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5, group=GRP_POOL)
 
-string GRP_STYLE = "3. Görünüm"
+const string GRP_STYLE = "3. Görünüm"
 int    i_rightBars = input.int(8,      "Fiyattan Sağa Uzama (Mum Sayısı)", minval=1, maxval=60, group=GRP_STYLE)
 string i_lblStyle  = input.string("Sade Kapsül", "Yazı Stili", options=["Sade Kapsül", "Şeffaf Metin"], group=GRP_STYLE)
 string i_lblSize   = input.string("Çok Küçük",   "Yazı Boyutu", options=["Çok Küçük", "Küçük", "Normal"], group=GRP_STYLE)
@@ -262,7 +263,7 @@ f_detect_symbol(string userChoice) =>
             res := "SMH"
         else if str.contains(tk, "SPX") or str.contains(tk, "GSPC") or str.contains(tk, "US500") or str.contains(tk, "USA500") or str.contains(tk, "SP500") or str.contains(ds, "US 500") or str.contains(ds, "S&P 500 INDEX") or str.contains(ds, "WALL STREET 500")
             res := "^GSPC"
-        else if str.contains(tk, "ES1") or str.contains(tk, "ES2") or str.contains(tk, "MES") or tk == "ES" or str.pos(tk, "ESH") == 0 or str.pos(tk, "ESM") == 0 or str.pos(tk, "ESU") == 0 or str.pos(tk, "ESZ") == 0 or str.contains(ds, "E-MINI S&P") or str.contains(ds, "MICRO E-MINI S&P")
+        else if str.contains(tk, "ES1") or str.contains(tk, "ES2") or str.contains(tk, "MES") or tk == "ES" or str.startswith(tk, "ESH") or str.startswith(tk, "ESM") or str.startswith(tk, "ESU") or str.startswith(tk, "ESZ") or str.contains(ds, "E-MINI S&P") or str.contains(ds, "MICRO E-MINI S&P")
             res := "ES=F"
         else if str.contains(tk, "NQ") or str.contains(tk, "NDX") or str.contains(tk, "NAS100") or str.contains(tk, "US100") or str.contains(tk, "USTEC") or str.contains(tk, "NSX") or str.contains(tk, "TECH100") or str.contains(ds, "US TECH 100") or str.contains(ds, "TECH 100") or str.contains(ds, "NASDAQ")
             res := "NQ=F"
@@ -544,18 +545,15 @@ f_draw_wt_zone(array<box> bxs, array<line> lns, array<label> lbs, float zLo, flo
 
 if barstate.islast and bar_index != lastBar
     lastBar := bar_index
-    if array.size(drawnLines) > 0
-        for i = 0 to array.size(drawnLines) - 1
-            line.delete(array.get(drawnLines, i))
-        array.clear(drawnLines)
-    if array.size(drawnBoxes) > 0
-        for i = 0 to array.size(drawnBoxes) - 1
-            box.delete(array.get(drawnBoxes, i))
-        array.clear(drawnBoxes)
-    if array.size(drawnLabels) > 0
-        for i = 0 to array.size(drawnLabels) - 1
-            label.delete(array.get(drawnLabels, i))
-        array.clear(drawnLabels)
+    for ln in drawnLines
+        line.delete(ln)
+    array.clear(drawnLines)
+    for bx in drawnBoxes
+        box.delete(bx)
+    array.clear(drawnBoxes)
+    for lb in drawnLabels
+        label.delete(lb)
+    array.clear(drawnLabels)
 
     int xEnd = bar_index + i_rightBars
 
