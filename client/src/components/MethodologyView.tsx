@@ -60,8 +60,9 @@ export const MethodologyView: React.FC = () => {
             <strong>TT Modu — Turkish Trader Video Ekranı (6 YouTube Videosundan Doğrulandı):</strong>
           </p>
           <ul>
-            <li><strong>Ayrı Günlük &amp; Haftalık Havuzlar:</strong> Daily (mavi) ve Weekly (kırmızı) SuperFib kesinlikle birbirine karıştırılmadan ayrı hesaplanır; ikisinin ≤%0,035 aralıkta çakıştığı fiyatlar <strong>D+W ★</strong> (altın) olarak öne çıkarılır.</li>
-            <li><strong>Milimetrik Eşleşme:</strong> Ahmet&apos;in Excel&apos;deki <code>Highlight Duplicates / COUNTIF</code> yöntemine uygun olarak kaba yuvarlama olmadan tam 2 ondalık (<code>toFixed(2)</code>) eşleştirme yapar.</li>
+            <li><strong>Ayrı Günlük &amp; Haftalık Havuzlar:</strong> Daily (mavi) ve Weekly (kırmızı) SuperFib kesinlikle birbirine karıştırılmadan ayrı hesaplanır; ikisinin ≤%0,04 aralıkta çakıştığı fiyatlar <strong>MAJOR ★</strong> (altın), 4x+ haftalık kaleler <strong>MAJOR W</strong> olarak öne çıkarılır.</li>
+            <li><strong>Eşleşme Hassasiyeti (Ölçekli vs 0,01 Ham):</strong> Hisselerde (&lt;2.000: NVDA, TSLA, QQQ, SMH) Ahmet&apos;in Video 2&apos;deki birebir <code>0,01</code> Excel eşleşmesi kullanılır. NQ (26.000+) ve ES/SPX (7.000+) gibi yüksek fiyatlı endekslerde <code>0,01</code> eşleşmesi hisselere göre ~220 kat dar kalıp 3x+/4x+ haftalık kümeleri sıfırladığı için varsayılan <em>Ölçekli</em> mod NQ&apos;da <code>1 puan</code>, ES/SPX&apos;te <code>0,25 puan</code> kullanır (<em>uygulama uyarlamasıdır</em>; isteyen tek tıkla <code>0,01 Ham</code> seçeneğine geçebilir).</li>
+            <li><strong>CME Pazar 18:00 ET &amp; PWC Kuralı:</strong> CME vadeli Pazar 18:00 ET açılışı Pazartesi seansına (yeni haftaya) aittir; hiçbir zaman önceki haftaya veya kapanmış mumlara eklenmez. PWC daima bir önceki haftanın Cuma kapanışıdır.</li>
             <li><strong>TT 3-Gün High/Low Günlük Bias:</strong> Önceki günün High/Low kırılım serisini izler; art arda 2 ters gün <em>Nötr</em>, 3 ters gün <em>Bullish / Bearish</em> değişimi verir; Inside/Outside mumlar bias değiştirmez.</li>
             <li><strong>Pencere &amp; Gürültü Koruması:</strong> Varsayılan <em>TT Video</em> penceresi (~5 ay Günlük + 2 yıl Haftalık) veya <em>Tüm Aralık</em> seçilebilir; 90 günden uzun aralıkta 3x+ (gürültü aşılırsa 4x+) uygulanır.</li>
           </ul>

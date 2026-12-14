@@ -72,6 +72,17 @@ export const WeeklyOverlayPanel: React.FC<WeeklyOverlayPanelProps> = ({
               <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 6 }}>
                 Kaynak: <strong>{weekly.em.sourceLabel}</strong> ·{' '}
                 <span className="mono">{weekly.em.formula}</span>
+                {weekly.pwc?.source === 'em_week' &&
+                  weekly.pwc.instrumentPrevClose != null &&
+                  Math.abs(weekly.pwc.instrumentPrevClose - weekly.pwc.price) > 0.05 && (
+                    <span>
+                      {' '}
+                      · Vadeli Cuma Kapanış ({weekly.pwc.instrumentPrevCloseDate}):{' '}
+                      <strong className="mono">
+                        {fmtPrice(weekly.pwc.instrumentPrevClose, decimals)}
+                      </strong>
+                    </span>
+                  )}
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>

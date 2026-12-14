@@ -141,34 +141,72 @@ export function computeTTDailyBias(completedDailyBars = []) {
 }
 
 /**
- * Exact 2-decimal millimetric repeat finder for a SINGLE timeframe pool (Daily OR Weekly).
+ * Resolve scale-consistent matching step for TT Modu:
+ * - Stocks / ETFs (< 2,000, e.g. NVDA $127, TSLA $349, QQQ $640): exact 0.01 (Ahmet's Video 2 Excel rule).
+ * - Medium indices (2,000..14,999, e.g. ES=F / SPX ~7,066): 0.25 pt (exact CME tick, ~0.0035% precision).
+ * - High-priced indices (>= 15,000, e.g. NQ=F ~26,322): 1.00 pt (integer dollar scale, ~0.0038% precision —
+ *   prevents 220x over-strict 0.01 precision from dropping real 3x/4x Weekly clusters to 0!).
+ * In `'exact'` mode, strictly uses 0.01 everywhere.
  */
-function findMillimetricPoolLevels({
+export function resolveTTMatchStep(refPrice, ttPrecision = 'scale') {
+  if (ttPrecision === 'exact' || !Number.isFinite(refPrice) || refPrice < 2000) {
+    return {
+      mode: ttPrecision === 'exact' ? 'exact' : 'scale',
+      matchStep: 0.01,
+      isAdapted: false,
+      label: 'Milimetrik (0,01 · Orijinal Excel)',
+    };
+  }
+  if (refPrice >= 15000) {
+    return {
+      mode: 'scale',
+      matchStep: 1.0,
+      isAdapted: true,
+      label: 'Tam Puan (1p · NQ Ölçek Uyarlamalı)',
+    };
+  }
+  return {
+    mode: 'scale',
+    matchStep: 0.25,
+    isAdapted: true,
+    label: 'Tick (0,25p · Endeks Ölçek Uyarlamalı)',
+  };
+}
+
+/**
+ * Exact/scale-binned repeat finder for a SINGLE timeframe pool (Daily OR Weekly).
+ */
+function findPoolLevels({
   bars,
   timeframe,
   refPrice,
   minRepeat,
   projectionConfig,
   maxDistancePct,
+  matchStep = 0.01,
 }) {
   const bandMin = refPrice > 0 ? refPrice * (1 - (maxDistancePct + 2) / 100) : -Infinity;
   const bandMax = refPrice > 0 ? refPrice * (1 + (maxDistancePct + 2) / 100) : Infinity;
 
-  // Use exact unrounded projection (roundingMode: 'none') and match to 2 decimal places (Excel style!)
+  // Always compute raw unrounded projections first, then bin transparently to `matchStep`
   const exactCfg = {
     ...projectionConfig,
     roundingMode: 'none',
   };
 
-  const map = new Map(); // price.toFixed(2) -> projection items[]
+  const decimalsForKey = matchStep >= 1 ? 0 : 2;
+  const map = new Map(); // binnedKey -> projection items[]
   for (const bar of bars) {
     const projs = projectBarLevels(bar, exactCfg);
     for (const p of projs) {
-      const price2 = Number(p.rawPrice.toFixed(2));
-      if (price2 < bandMin || price2 > bandMax) continue;
-      const key = price2.toFixed(2);
+      const binned =
+        matchStep <= 0.01
+          ? Number(p.rawPrice.toFixed(2))
+          : Number((Math.round(p.rawPrice / matchStep) * matchStep).toFixed(2));
+      if (binned < bandMin || binned > bandMax) continue;
+      const key = binned.toFixed(decimalsForKey);
       if (!map.has(key)) map.set(key, []);
-      map.get(key).push({ ...p, roundedPrice: price2 });
+      map.get(key).push({ ...p, roundedPrice: binned });
     }
   }
 
@@ -211,11 +249,13 @@ function findMillimetricPoolLevels({
       id: `tt-${timeframe}-${key}`,
       mode: 'classic',
       ttPool: timeframe, // 'D' | 'W' | 'D+W'
+      isMajor: false,
+      majorReason: null,
       price: center,
-      zoneLow: center,
-      zoneHigh: center,
-      widthPoints: 0,
-      widthPct: 0,
+      zoneLow: matchStep >= 1 ? Number((center - matchStep / 2).toFixed(2)) : center,
+      zoneHigh: matchStep >= 1 ? Number((center + matchStep / 2).toFixed(2)) : center,
+      widthPoints: matchStep >= 1 ? matchStep : 0,
+      widthPct: matchStep >= 1 && center > 0 ? Number(((matchStep / center) * 100).toFixed(4)) : 0,
       repeatCount,
       repeatTier: repeatTierLabel(repeatCount),
       totalProjections: sources.length,
@@ -260,11 +300,15 @@ export function computeTTVideoMode({
   startDate,
   endDate,
   ttWindow = 'tt_video', // 'tt_video' (5m Daily + 2y Weekly) | 'date_range' (full selected range)
+  ttPrecision = 'scale', // 'scale' (NQ 1p / ES 0.25p / Stocks 0.01) | 'exact' (0.01 everywhere)
   projectionConfig = {},
   minRepeatMode = 'auto',
   manualMinRepeat = 3,
   maxDistancePct = 18,
 }) {
+  const precisionInfo = resolveTTMatchStep(refPrice, ttPrecision);
+  const matchStep = precisionInfo.matchStep;
+
   const effectiveDailyBars =
     ttWindow === 'tt_video'
       ? (allCompletedDailyBars.length > 0 ? allCompletedDailyBars : dailyBars).slice(-110)
@@ -282,37 +326,44 @@ export function computeTTVideoMode({
   let effectiveDailyMin =
     minRepeatMode === 'manual' ? Math.max(2, Number(manualMinRepeat) || 3) : autoDailyMin;
 
-  let dailyLevels = findMillimetricPoolLevels({
+  let dailyLevels = findPoolLevels({
     bars: effectiveDailyBars,
     timeframe: 'D',
     refPrice,
     minRepeat: effectiveDailyMin,
     projectionConfig,
     maxDistancePct,
+    matchStep,
   });
 
-  // In auto mode, if a low-priced ticker (e.g., NVDA $127) produces too many exact 2-decimal 3x hits,
-  // raise cleanly to 4x (just as Ahmet did in Excel Video 2: "2'den değil 3-4'ten büyükleri alalım!")
+  // In auto mode, cleanly escalate threshold when density exceeds clutter limits
+  // (just as Ahmet did in Excel Video 2: "2'den değil 3-4'ten büyükleri alalım!")
   let autoEscalatedDaily = false;
-  if (minRepeatMode === 'auto' && dailyLevels.length > 80) {
-    const fourPlus = dailyLevels.filter((l) => l.repeatCount >= 4);
-    if (fourPlus.length >= 5) {
-      dailyLevels = fourPlus;
-      effectiveDailyMin = 4;
-      autoEscalatedDaily = true;
+  if (minRepeatMode === 'auto') {
+    while (dailyLevels.length > 85 && effectiveDailyMin < 6) {
+      const nextFloor = effectiveDailyMin + 1;
+      const filtered = dailyLevels.filter((l) => l.repeatCount >= nextFloor);
+      if (filtered.length >= 6) {
+        dailyLevels = filtered;
+        effectiveDailyMin = nextFloor;
+        autoEscalatedDaily = true;
+      } else {
+        break;
+      }
     }
   }
-  // Conversely, if 3x produced 0 levels in a 5-month window (e.g., high-priced NQ/SPX with exact 2-decimal matching),
+  // Conversely, if 3x produced <3 levels (e.g., exact 0.01 mode on NQ or quiet stocks),
   // gracefully include 2x levels with a transparent flag so the screen is never blank!
   let autoRelaxedDaily = false;
   if (minRepeatMode === 'auto' && dailyLevels.length < 3 && effectiveDailyMin > 2) {
-    const twoPlus = findMillimetricPoolLevels({
+    const twoPlus = findPoolLevels({
       bars: effectiveDailyBars,
       timeframe: 'D',
       refPrice,
       minRepeat: 2,
       projectionConfig,
       maxDistancePct,
+      matchStep,
     });
     if (twoPlus.length > 0) {
       dailyLevels = twoPlus;
@@ -322,23 +373,27 @@ export function computeTTVideoMode({
   }
 
   let effectiveWeeklyMin = 2;
-  let weeklyLevels = findMillimetricPoolLevels({
+  let weeklyLevels = findPoolLevels({
     bars: effectiveWeeklyBars,
     timeframe: 'W',
     refPrice,
     minRepeat: effectiveWeeklyMin,
     projectionConfig,
     maxDistancePct,
+    matchStep,
   });
-  if (weeklyLevels.length > 60) {
-    const w3 = weeklyLevels.filter((l) => l.repeatCount >= 3);
-    if (w3.length >= 4) {
-      weeklyLevels = w3;
-      effectiveWeeklyMin = 3;
+  while (weeklyLevels.length > 55 && effectiveWeeklyMin < 5) {
+    const nextW = effectiveWeeklyMin + 1;
+    const filteredW = weeklyLevels.filter((l) => l.repeatCount >= nextW);
+    if (filteredW.length >= 8) {
+      weeklyLevels = filteredW;
+      effectiveWeeklyMin = nextW;
+    } else {
+      break;
     }
   }
 
-  // Pinpoint Daily + Weekly Confluence: within 0.035% (≈ ±9 NQ pts, ±2.4 SPX pts, ±$0.04 NVDA)
+  // Pinpoint Daily + Weekly Confluence: within 0.04% (≈ ±10 NQ pts, ±2.8 SPX pts, ±$0.05 NVDA)
   const matchedWeeklyIds = new Set();
   const confluenceLevels = [];
   const standaloneDaily = [];
@@ -347,19 +402,22 @@ export function computeTTVideoMode({
     const nearW = weeklyLevels.find(
       (wl) =>
         !matchedWeeklyIds.has(wl.id) &&
-        Math.abs(wl.price - dl.price) / Math.max(1, dl.price) <= 0.00035
+        Math.abs(wl.price - dl.price) / Math.max(1, dl.price) <= 0.0004
     );
     if (nearW) {
       matchedWeeklyIds.add(nearW.id);
       const combinedSources = [...nearW.sources, ...dl.sources];
       confluenceLevels.push({
         ...dl,
-        id: `tt-DW-${dl.price.toFixed(2)}`,
+        id: `tt-DW-${nearW.price.toFixed(2)}`,
         ttPool: 'D+W',
+        isMajor: true,
+        majorReason: `D+W Çakışma (${nearW.repeatCount}x Haftalık + ${dl.repeatCount}x Günlük)`,
+        price: nearW.price, // Anchor confluence cleanly to Weekly price
         zoneLow: Math.min(dl.price, nearW.price),
         zoneHigh: Math.max(dl.price, nearW.price),
         widthPoints: Number(Math.abs(dl.price - nearW.price).toFixed(2)),
-        widthPct: Number(((Math.abs(dl.price - nearW.price) / dl.price) * 100).toFixed(3)),
+        widthPct: Number(((Math.abs(dl.price - nearW.price) / nearW.price) * 100).toFixed(3)),
         nD: dl.nD,
         nW: nearW.nW,
         totalD: dl.totalD,
@@ -371,18 +429,34 @@ export function computeTTVideoMode({
         weeklyRepeat: nearW.repeatCount,
         dominantTf: 'W',
         confluenceType: 'D+W',
-        score: dl.repeatCount + nearW.repeatCount * 3 + 12,
+        score: dl.repeatCount + nearW.repeatCount * 3 + 14,
         sources: combinedSources,
       });
     } else {
-      standaloneDaily.push(dl);
+      const isStrongDaily = dl.repeatCount >= Math.max(5, effectiveDailyMin + 2);
+      standaloneDaily.push({
+        ...dl,
+        isMajor: isStrongDaily,
+        majorReason: isStrongDaily ? `Ekstrem Günlük Yığılma (${dl.repeatCount}x)` : null,
+        score: isStrongDaily ? dl.score + 4 : dl.score,
+      });
     }
   }
 
-  const standaloneWeekly = weeklyLevels.filter((wl) => !matchedWeeklyIds.has(wl.id));
+  const standaloneWeekly = weeklyLevels
+    .filter((wl) => !matchedWeeklyIds.has(wl.id))
+    .map((wl) => {
+      const isStrongWeekly = wl.repeatCount >= Math.max(4, effectiveWeeklyMin + 1);
+      return {
+        ...wl,
+        isMajor: isStrongWeekly,
+        majorReason: isStrongWeekly ? `Güçlü Haftalık Küme (${wl.repeatCount}x)` : null,
+        score: isStrongWeekly ? wl.score + 6 : wl.score,
+      };
+    });
 
   const levels = [...confluenceLevels, ...standaloneWeekly, ...standaloneDaily].sort(
-    (a, b) => b.score - a.score || Math.abs(a.distPct) - Math.abs(b.distPct)
+    (a, b) => Number(b.isMajor) - Number(a.isMajor) || b.score - a.score || Math.abs(a.distPct) - Math.abs(b.distPct)
   );
   levels.forEach((lv, i) => {
     lv.rank = i + 1;
@@ -395,6 +469,7 @@ export function computeTTVideoMode({
   return {
     mode: 'tt',
     ttWindow,
+    precisionUsed: precisionInfo,
     effectiveRange: { startDate: effStart, endDate: effEnd },
     spanDays,
     autoDailyMin,
@@ -405,6 +480,7 @@ export function computeTTVideoMode({
     barsUsed: { D: effectiveDailyBars.length, W: effectiveWeeklyBars.length },
     counts: {
       total: levels.length,
+      major: levels.filter((l) => l.isMajor).length,
       confluenceDW: confluenceLevels.length,
       daily: standaloneDaily.length,
       daily4xPlus: dailyLevels.filter((l) => l.repeatCount >= 4).length,

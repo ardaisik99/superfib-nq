@@ -72,19 +72,69 @@ export function getWeekInfo(dateStr) {
 }
 
 /**
+ * Shift a YYYY-MM-DD calendar date by `deltaDays` in pure UTC.
+ */
+export function shiftDateUTC(dateStr, deltaDays) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    dt.getUTCDate()
+  ).padStart(2, '0')}`;
+}
+
+/**
+ * Resolve canonical CME Futures trading date:
+ * CME Globex sessions run 18:00 ET (prior day) -> 17:00 ET (trading day).
+ * Therefore, any Sunday futures bar (e.g. Sun 18:00+ ET open) or Mon-Thu >=18:00 ET bar
+ * belongs strictly to the NEXT calendar trading day (Monday for Sunday open),
+ * NEVER to Sunday or the prior ISO week!
+ */
+export function normalizeTradingDate(dateStr, timestamp, instrumentType = 'FUTURE') {
+  if (!dateStr || instrumentType !== 'FUTURE') return dateStr;
+  const wi = getWeekInfo(dateStr);
+  // Sunday bar -> Monday (new trading week!)
+  if (wi.dayOfWeek === 7) {
+    return shiftDateUTC(dateStr, 1);
+  }
+  // Live post-18:00 ET futures bar on Mon-Thu -> next day's CME session
+  if (timestamp && Number.isFinite(Number(timestamp))) {
+    const ny = toNewYorkParts(Number(timestamp));
+    if (ny.weekday === 'Sun' || (ny.weekday !== 'Fri' && ny.weekday !== 'Sat' && ny.hour >= 18)) {
+      return shiftDateUTC(ny.dateStr, 1);
+    }
+  }
+  return dateStr;
+}
+
+/**
  * Determine if a daily bar has definitively closed as of `nowDate` (in America/New_York).
- * - Futures (CME): Daily bar closes at 17:00 ET on its trading date.
- * - Equities / ETFs / Indices: Regular session closes at 16:00 ET on its trading date.
+ * - Futures (CME): Daily bar settles at 17:00 ET on its trading date (17:05 ET buffer).
+ *   On Saturday or Sunday (including Sun >=18:00 ET when Monday's live session opens),
+ *   only trading dates <= Friday are definitively completed; Monday's live forming bar is NOT completed.
+ * - Equities / ETFs / Indices: Regular session closes at 16:00 ET (16:05 ET buffer).
  */
 export function isDailyBarCompleted(barDateStr, instrumentType, nowDate = new Date()) {
   const nyNow = toNewYorkParts(nowDate);
+
+  if (instrumentType === 'FUTURE') {
+    if (nyNow.weekday === 'Sat') {
+      const lastFri = shiftDateUTC(nyNow.dateStr, -1);
+      return barDateStr <= lastFri;
+    }
+    if (nyNow.weekday === 'Sun') {
+      const lastFri = shiftDateUTC(nyNow.dateStr, -2);
+      return barDateStr <= lastFri;
+    }
+    if (barDateStr < nyNow.dateStr) return true;
+    if (barDateStr > nyNow.dateStr) return false;
+    // Same weekday in New York: CME settles at 17:00 ET (+5m buffer)
+    return nyNow.hour > 17 || (nyNow.hour === 17 && nyNow.minute >= 5);
+  }
+
   if (barDateStr < nyNow.dateStr) return true;
   if (barDateStr > nyNow.dateStr) return false;
-  // Same calendar day in New York
   if (nyNow.weekday === 'Sat' || nyNow.weekday === 'Sun') return true;
-  const closeHour = instrumentType === 'FUTURE' ? 17 : 16;
-  const closeMinute = instrumentType === 'FUTURE' ? 5 : 5; // 5 min settlement buffer
-  return nyNow.hour > closeHour || (nyNow.hour === closeHour && nyNow.minute >= closeMinute);
+  return nyNow.hour > 16 || (nyNow.hour === 16 && nyNow.minute >= 5);
 }
 
 /**
@@ -119,11 +169,17 @@ export function normalizeDailyBars(rawBars, instrumentType = 'FUTURE', nowDate =
     const l = Number(b.low);
     const c = Number(b.close);
     if (![o, h, l, c].every((v) => Number.isFinite(v) && v > 0)) continue;
+    const canonDate = normalizeTradingDate(b.date, b.timestamp, instrumentType);
+    // Drop impossible Saturday dates on futures/equities
+    if (getWeekInfo(canonDate).dayOfWeek === 6) continue;
     const high = Math.max(o, h, l, c);
     const low = Math.min(o, h, l, c);
-    byDate.set(b.date, {
-      id: b.date,
-      date: b.date,
+    const prev = byDate.get(canonDate);
+    // If both a regular session bar and a newer tick exist for the same trading date, keep the newer timestamp
+    if (prev && prev.timestamp && b.timestamp && b.timestamp < prev.timestamp) continue;
+    byDate.set(canonDate, {
+      id: canonDate,
+      date: canonDate,
       open: o,
       high,
       low,

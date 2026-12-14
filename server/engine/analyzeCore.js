@@ -6,6 +6,7 @@
 
 import {
   normalizeDailyBars,
+  normalizeTradingDate,
   buildWeeklyBars,
   buildMonthlyBars,
   detectContractRolls,
@@ -149,7 +150,7 @@ export function buildChartBarsPayload({
           bucketKey = key;
           bucket = {
             time: b.timestamp,
-            date: b.date,
+            date: normalizeTradingDate(b.date, b.timestamp, inst.type),
             open: b.open,
             high: b.high,
             low: b.low,
@@ -168,7 +169,7 @@ export function buildChartBarsPayload({
     } else {
       bars = bars.map((b) => ({
         time: b.timestamp,
-        date: b.date,
+        date: normalizeTradingDate(b.date, b.timestamp, inst.type),
         open: b.open,
         high: b.high,
         low: b.low,
@@ -364,6 +365,7 @@ export function buildAnalyzePayload({
     startDate,
     endDate: effectiveEnd,
     ttWindow: query.ttWindow === 'date_range' ? 'date_range' : 'tt_video',
+    ttPrecision: query.ttPrecision === 'exact' ? 'exact' : 'scale',
     projectionConfig,
     minRepeatMode: query.minRepeatMode === 'manual' ? 'manual' : 'auto',
     manualMinRepeat: parseNum(query.manualMinRepeat, 3),
@@ -372,7 +374,9 @@ export function buildAnalyzePayload({
 
   const volBarsClean = volSeries ? normalizeDailyBars(volSeries.bars, 'INDEX', now).all : [];
   const weeklyFramework = computeWeeklyFramework({
-    allDailyBars: allDailyClean.filter((b) => b.date <= effectiveEnd),
+    // In live mode (no explicit endDate), include the live opening bar of the newly opened week
+    // so Sunday 18:00 ET CME Globex open immediately computes live NWOG while PWC stays strictly Friday's close!
+    allDailyBars: endDate ? allDailyClean.filter((b) => b.date <= effectiveEnd) : allDailyClean,
     hourlyBars: hourlySeries?.bars || [],
     volBars: volBarsClean,
     emWeekData,

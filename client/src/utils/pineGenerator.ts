@@ -43,15 +43,18 @@ export function generateTradingViewPineScript({
     let tag = '';
 
     if (mode === 'tt') {
-      if (lv.ttPool === 'D+W') {
+      if (lv.ttPool === 'D+W' || lv.isMajor) {
         pool = 3;
-        tag = `D+W ★  ${px}`;
+        tag =
+          lv.ttPool === 'D+W'
+            ? `MAJOR ★  ${px}`
+            : `MAJOR ${lv.ttPool || 'W'} ${lv.repeatCount || 4}x  ${px}`;
       } else if (lv.ttPool === 'W') {
         pool = 2;
-        tag = `W ${lv.repeatCount || 2}x  ${px}`;
+        tag = `W ${lv.repeatCount || 3}x  ${px}`;
       } else {
         pool = 1;
-        tag = `D ${lv.repeatCount || 2}x  ${px}`;
+        tag = `D ${lv.repeatCount || 3}x  ${px}`;
       }
     } else if (mode === 'weighted') {
       pool = lv.dominantTf === 'M' ? 3 : lv.dominantTf === 'W' ? 2 : 1;
@@ -87,7 +90,7 @@ export function generateTradingViewPineScript({
   const modeLabel = mode === 'tt' ? 'TT Modu' : mode === 'weighted' ? 'Ağırlıklı' : 'Klasik';
   const lblGroup3 =
     mode === 'tt'
-      ? 'D+W ★ Çakışma Göster (Altın)'
+      ? 'MAJOR ★ Seviyeler Göster (Altın)'
       : mode === 'weighted'
       ? 'Aylık Bölgeler Göster (Altın)'
       : '4x+ Seviyeleri Göster (Altın)';

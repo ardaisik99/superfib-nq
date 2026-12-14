@@ -58,6 +58,9 @@ export interface SuperFibLevel {
   widthPoints: number;
   widthPct: number;
   score: number;
+  // TT Mode-specific
+  isMajor?: boolean;
+  majorReason?: string | null;
   // Classic-specific
   repeatCount?: number;
   repeatTier?: '2x' | '3x' | '4x' | '5x' | '6x+';
@@ -118,6 +121,12 @@ export interface TTDailyBias {
 export interface TTModeResult {
   mode: 'tt';
   ttWindow: 'tt_video' | 'date_range';
+  precisionUsed?: {
+    mode: 'scale' | 'exact';
+    matchStep: number;
+    isAdapted: boolean;
+    label: string;
+  };
   effectiveRange: { startDate: string; endDate: string };
   spanDays: number;
   autoDailyMin: number;
@@ -128,6 +137,7 @@ export interface TTModeResult {
   barsUsed: { D: number; W: number };
   counts: {
     total: number;
+    major?: number;
     confluenceDW: number;
     daily: number;
     daily4xPlus: number;
@@ -175,7 +185,14 @@ export interface WeeklyFramework {
   weekBarsCount: number;
   isUpcoming?: boolean;
   upcomingNote?: string | null;
-  pwc: { price: number; date: string; label: string } | null;
+  pwc: {
+    price: number;
+    date: string;
+    label: string;
+    source?: string;
+    instrumentPrevClose?: number | null;
+    instrumentPrevCloseDate?: string | null;
+  } | null;
   em: {
     pwcPrice: number;
     pwcDate: string;
@@ -338,6 +355,7 @@ export interface AnalyzeParams {
   fixedWidthPoints: number;
   bandPct: number;
   ttWindow: 'tt_video' | 'date_range';
+  ttPrecision: 'scale' | 'exact';
   selectedWeekKey: string;
   emFormula: 'straddle_calibrated' | 'trading_days' | 'calendar_days';
   manualEmPoints: string;

@@ -14,7 +14,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { toNewYorkParts } from './bars.js';
+import { toNewYorkParts, normalizeTradingDate } from './bars.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CACHE_DIR = process.env.VERCEL
@@ -167,8 +167,9 @@ function parseDailyResult(result, instrumentType) {
       continue;
     }
     const ny = toNewYorkParts(ts[i]);
+    const tradeDate = normalizeTradingDate(ny.dateStr, ts[i], instrumentType);
     bars.push({
-      date: ny.dateStr,
+      date: tradeDate,
       timestamp: ts[i],
       open: Number(o.toFixed(4)),
       high: Number(h.toFixed(4)),

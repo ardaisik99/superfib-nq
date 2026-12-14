@@ -264,13 +264,14 @@ export function computeWeeklyFramework({
   let firstWeekBar = null;
   let firstIdx = -1;
 
-  if (isUpcoming) {
-    // For the upcoming week, PWC is simply the final completed bar of the just-closed week!
-    prevWeekLastBar = allDailyBars.length > 0 ? allDailyBars[allDailyBars.length - 1] : null;
-  } else if (weekBars.length > 0) {
+  // Strictly select the final trading bar BEFORE the selected week's Monday (guaranteed Friday close of previous week,
+  // NEVER Sunday/Monday's new-week opening candle!).
+  const priorBars = allDailyBars.filter((b) => b.date < targetWeekMeta.mondayDate);
+  prevWeekLastBar = priorBars.length > 0 ? priorBars[priorBars.length - 1] : null;
+
+  if (!isUpcoming && weekBars.length > 0) {
     firstWeekBar = weekBars[0];
     firstIdx = allDailyBars.findIndex((b) => b.date === firstWeekBar.date);
-    prevWeekLastBar = firstIdx > 0 ? allDailyBars[firstIdx - 1] : null;
   }
 
   const tickSize = instrument?.tickSize || 0.25;
@@ -303,6 +304,11 @@ export function computeWeeklyFramework({
             ? `PWC · em-week.vercel.app ${matchedEmWeek.boardSymbol} (${matchedEmWeek.anchor || prevWeekLastBar?.date || ''})`
             : `PWC (${prevWeekLastBar.date})`,
           source: matchedEmWeek ? 'em_week' : 'yahoo_daily',
+          instrumentPrevClose:
+            prevWeekLastBar && Number.isFinite(prevWeekLastBar.close)
+              ? Number(prevWeekLastBar.close.toFixed(decimals))
+              : null,
+          instrumentPrevCloseDate: prevWeekLastBar?.date || null,
         }
       : null;
 

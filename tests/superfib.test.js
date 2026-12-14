@@ -15,7 +15,7 @@ import {
 } from '../server/engine/bars.js';
 import { computeClassicSuperFib, getAutoMinRepeat } from '../server/engine/classic.js';
 import { computeWeightedSuperFib, meanAndStd } from '../server/engine/weighted.js';
-import { computeTTDailyBias, computeTTVideoMode } from '../server/engine/ttMode.js';
+import { computeTTDailyBias, computeTTVideoMode, resolveTTMatchStep } from '../server/engine/ttMode.js';
 import { computeWeeklyFramework } from '../server/engine/weeklyLevels.js';
 import { parseOptionChartsHtml, matchOptionExpForFriday } from '../server/engine/optionsEm.js';
 import { parseEmWeekHtml, matchEmWeekForFriday } from '../server/engine/emWeekPure.js';
@@ -515,4 +515,52 @@ test('11. Live em-week.vercel.app HTML parsing & exact PWC + EM level matching (
   assert.equal(byId['0.0'], 26312.85);
   assert.equal(byId['-0.5'], 25844.6);
   assert.equal(byId['-1.0'], 25376.36);
+});
+
+test('12. CME Sunday 18:00 ET futures bar maps to Monday (new week), stays unclosed, and PWC strictly stays Friday close', () => {
+  // Simulate Sunday 2026-12-13 19:15 ET (= 2026-12-14T00:15:00Z): CME Globex just opened for Monday 2026-12-14 (2026-W51)
+  const sundayOpenClock = new Date('2026-12-14T00:15:00Z');
+  const rawBars = [
+    { date: '2026-12-07', open: 26923.75, high: 27120, low: 26373.5, close: 26490.75, timestamp: 1796619600 },
+    { date: '2026-12-11', open: 25942, high: 26520.75, low: 25638.25, close: 26322.5, timestamp: 1796965200 },
+    // Yahoo returns live Sunday 19:08 ET bar stamped 2026-12-13!
+    { date: '2026-12-13', open: 26472, high: 26476.5, low: 26329.25, close: 26403.25, timestamp: 1797206880 },
+  ];
+
+  const norm = normalizeDailyBars(rawBars, 'FUTURE', sundayOpenClock);
+  // 1) Sunday bar MUST shift to Monday 2026-12-14 and be excluded from completed bars!
+  assert.equal(norm.completed.length, 2);
+  assert.equal(norm.completed[norm.completed.length - 1].date, '2026-12-11');
+  assert.equal(norm.excludedOpen.length, 1);
+  assert.equal(norm.excludedOpen[0].date, '2026-12-14');
+
+  // 2) Weekly bar for 2026-W50 MUST end on Friday 2026-12-11 (close 26322.50), NEVER corrupted by Sunday open!
+  const wk = buildWeeklyBars(norm.completed, 'FUTURE', sundayOpenClock);
+  assert.equal(wk.completed.length, 1);
+  assert.equal(wk.completed[0].id, '2026-W50');
+  assert.equal(wk.completed[0].endDate, '2026-12-11');
+  assert.equal(wk.completed[0].close, 26322.5);
+
+  // 3) Weekly framework MUST select 2026-W51 with PWC strictly = Friday 2026-12-11 (26322.50), NEVER Sunday's 26403.25!
+  const wf = computeWeeklyFramework({
+    allDailyBars: norm.all,
+    hourlyBars: [],
+    volBars: [],
+    instrument: getInstrument('NQ=F'),
+    selectedWeekKey: null,
+    startDate: '2026-12-01',
+    nowDate: sundayOpenClock,
+  });
+  assert.equal(wf.selectedWeek.weekKey, '2026-W51');
+  assert.equal(wf.pwc.date, '2026-12-11');
+  assert.equal(wf.pwc.price, 26322.5);
+  assert.ok(wf.nwog, 'Live NWOG should be calculated immediately after Sunday CME open');
+  assert.equal(wf.nwog.prevClose, 26322.5);
+  assert.equal(wf.nwog.openPrice, 26472);
+
+  // 4) TT Modu scale-consistent precision step verification
+  assert.equal(resolveTTMatchStep(26322.5, 'scale').matchStep, 1.0);
+  assert.equal(resolveTTMatchStep(7068.75, 'scale').matchStep, 0.25);
+  assert.equal(resolveTTMatchStep(127.53, 'scale').matchStep, 0.01);
+  assert.equal(resolveTTMatchStep(26322.5, 'exact').matchStep, 0.01);
 });

@@ -84,6 +84,7 @@ const DEFAULT_PARAMS: AnalyzeParams = {
   emFormula: 'straddle_calibrated',
   manualEmPoints: '',
   ttWindow: 'tt_video',
+  ttPrecision: 'scale',
 };
 
 export function App() {
@@ -102,6 +103,7 @@ export function App() {
   const [showSuperFib, setShowSuperFib] = useState<boolean>(true);
   const [showTTDaily, setShowTTDaily] = useState<boolean>(true);
   const [showTTWeekly, setShowTTWeekly] = useState<boolean>(true);
+  const [ttMajorOnly, setTtMajorOnly] = useState<boolean>(false);
   const [weightedTop12Only, setWeightedTop12Only] = useState<boolean>(true);
   const [showEM, setShowEM] = useState<boolean>(true);
   const [showPWC, setShowPWC] = useState<boolean>(true);
@@ -540,6 +542,8 @@ export function App() {
                     decimals={decimals}
                     ttWindow={params.ttWindow}
                     onChangeTTWindow={(w) => updateParam('ttWindow', w)}
+                    ttPrecision={params.ttPrecision}
+                    onChangeTTPrecision={(p) => updateParam('ttPrecision', p)}
                     onSelectLevel={(lv) => setInspectedLevel(lv)}
                     onOpenCorrelation={() => setActiveTab('correlation')}
                   />
@@ -571,6 +575,8 @@ export function App() {
                       onToggleTTDaily={() => setShowTTDaily((v) => !v)}
                       showTTWeekly={showTTWeekly}
                       onToggleTTWeekly={() => setShowTTWeekly((v) => !v)}
+                      ttMajorOnly={ttMajorOnly}
+                      onToggleTTMajorOnly={() => setTtMajorOnly((v) => !v)}
                       weightedTop12Only={weightedTop12Only}
                       onToggleWeightedTop12={() => setWeightedTop12Only((v) => !v)}
                       showEM={showEM}

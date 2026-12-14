@@ -10,7 +10,7 @@ import type {
   SeriesType,
 } from 'lightweight-charts';
 import { DensityProfile, SuperFibLevel, WeeklyFramework } from '../types/superfib';
-import { fmtPrice, TF_COLORS, TF_SHORT } from '../utils/format';
+import { fmtDateTRShort, fmtPrice, TF_COLORS, TF_SHORT } from '../utils/format';
 
 export interface ChartCandlePoint {
   time: Time;
@@ -340,7 +340,10 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
           ctx.setLineDash([]);
 
           placedWeeklyYs.push(y);
-          const txt = `PWC · ${fmtPrice(data.weeklyFramework.pwc.price, data.decimals)}`;
+          const pwcDateTxt = data.weeklyFramework.pwc.date
+            ? ` (${fmtDateTRShort(data.weeklyFramework.pwc.date)})`
+            : '';
+          const txt = `PWC${pwcDateTxt} · ${fmtPrice(data.weeklyFramework.pwc.price, data.decimals)}`;
           ctx.font = '700 10.5px "IBM Plex Mono", monospace';
           const bw = ctx.measureText(txt).width + 12;
           drawRoundedRect(ctx, 68, y - 9, bw, 18, 4);
@@ -447,19 +450,19 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
               pillFill = '#b45309';
               rightPillBg = '#fffbeb';
               rightPillText = '#b45309';
-              leftTxt = `D+W ★`;
+              leftTxt = `MAJOR ★`;
             } else if (lv.ttPool === 'W') {
               lineCol = '#dc2626';
-              pillFill = '#dc2626';
+              pillFill = lv.isMajor ? '#991b1b' : '#dc2626';
               rightPillBg = '#fef2f2';
               rightPillText = '#b91c1c';
-              leftTxt = `W ${lv.repeatCount}x`;
+              leftTxt = lv.isMajor ? `MAJOR W ${lv.repeatCount}x` : `W ${lv.repeatCount}x`;
             } else {
               lineCol = '#2563eb';
               pillFill = '#1d4ed8';
               rightPillBg = '#eff6ff';
               rightPillText = '#1d4ed8';
-              leftTxt = `D ${lv.repeatCount}x`;
+              leftTxt = lv.isMajor ? `MAJOR D ${lv.repeatCount}x` : `D ${lv.repeatCount}x`;
             }
           } else if (!isClassic) {
             lineCol = TF_COLORS[lv.dominantTf];
@@ -473,22 +476,24 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
           ctx.beginPath();
           ctx.strokeStyle = lineCol;
           ctx.lineWidth = isHot
-            ? 2.2
-            : isTT && lv.ttPool === 'D+W'
-            ? 1.9
+            ? 2.4
+            : isTT && lv.isMajor
+            ? 2.0
             : isTT && lv.ttPool === 'W'
-            ? 1.5
+            ? 1.4
+            : isTT
+            ? 1.0
             : isClassic
             ? 1.15
             : lv.rank <= 4
             ? 1.45
             : 1.05;
           ctx.setLineDash(
-            isHot || isClassic || (isTT && lv.ttPool !== 'D') || (!isTT && lv.rank <= 4)
+            isHot || isClassic || (isTT && (lv.isMajor || lv.ttPool !== 'D')) || (!isTT && lv.rank <= 4)
               ? []
               : [5, 3]
           );
-          ctx.globalAlpha = isHot || (isTT && lv.ttPool === 'D+W') ? 1 : 0.8;
+          ctx.globalAlpha = isHot || (isTT && lv.isMajor) ? 1 : isTT && lv.ttPool === 'D' ? 0.68 : 0.82;
           ctx.moveTo(0, y);
           ctx.lineTo(W, y);
           ctx.stroke();
