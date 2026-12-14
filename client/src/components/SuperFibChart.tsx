@@ -212,6 +212,9 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   const measureRef = useRef<MeasureState | null>(measure);
   measureRef.current = measure;
   const candlesRef = useRef<ChartCandlePoint[]>([]);
+  const chartTfRef = useRef<ChartTimeframe>(chartTf);
+  chartTfRef.current = chartTf;
+  const zoomedAfterLayoutRef = useRef<boolean>(false);
   const onSelectLevelRef = useRef(onSelectLevel);
   onSelectLevelRef.current = onSelectLevel;
 
@@ -500,8 +503,24 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
-        if (width > 0 && height > 0) {
+        if (width > 120 && height > 120) {
           chart.applyOptions({ width: Math.floor(width), height: Math.floor(height) });
+          // If the chart mounted when container width was 0 (narrow/initial paint), barSpacing got clamped to 1.5
+          // showing 700+ squished candles. Re-apply crisp ~60-candle default zoom once real width arrives!
+          if (!zoomedAfterLayoutRef.current && candlesRef.current.length > 0) {
+            zoomedAfterLayoutRef.current = true;
+            const total = candlesRef.current.length;
+            const tf = chartTfRef.current;
+            const showN =
+              tf === '1mo' ? total : tf === '1wk' ? Math.min(total, 60) : Math.min(total, 60);
+            requestAnimationFrame(() => {
+              chart.timeScale().setVisibleLogicalRange({
+                from: Math.max(0, total - showN),
+                to: total + 14,
+              });
+              chart.priceScale('right').applyOptions({ autoScale: true });
+            });
+          }
         }
       }
     });
@@ -585,12 +604,18 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
 
     const total = tfCandles.length;
     const showN =
-      chartTf === '1mo' ? total : chartTf === '1wk' ? Math.min(total, 95) : Math.min(total, 66);
+      chartTf === '1mo' ? total : chartTf === '1wk' ? Math.min(total, 60) : Math.min(total, 60);
     setActiveRangeId(chartTf === '1d' ? '3M' : 'ALL');
-    chart.timeScale().setVisibleLogicalRange({
-      from: Math.max(0, total - showN),
-      to: total + 22,
-    });
+    const elW = containerRef.current?.clientWidth || 0;
+    if (elW > 120) {
+      zoomedAfterLayoutRef.current = true;
+      chart.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, total - showN),
+        to: total + 14,
+      });
+    } else {
+      zoomedAfterLayoutRef.current = false;
+    }
     chart.priceScale('right').applyOptions({ autoScale: true });
   }, [tfCandles, showVolume, chartTf]);
 

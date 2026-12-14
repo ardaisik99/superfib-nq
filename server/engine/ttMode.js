@@ -276,6 +276,52 @@ function findPoolLevels({
     });
   }
 
+  // When scale-adapted binning is active (matchStep >= 0.25), merge micro-adjacent duplicate bins
+  // within <= 0.05% (e.g. 26733 & 26735 on NQ -> ONE clean 26734 peak!) while keeping independent candle deduplication!
+  if (matchStep >= 0.25 && out.length > 1) {
+    out.sort((a, b) => b.repeatCount - a.repeatCount || Math.abs(a.distPct) - Math.abs(b.distPct));
+    const merged = [];
+    const mergeGap = Math.max(matchStep * 2, refPrice * 0.0005); // ~13 NQ pts / ~3.5 ES pts
+    for (const lv of out) {
+      const host = merged.find((m) => Math.abs(m.price - lv.price) <= mergeGap);
+      if (!host) {
+        merged.push(lv);
+      } else {
+        // Merge unique source candles cleanly into the stronger host level
+        const existingBars = new Set(host.sources.map((s) => s.barId));
+        for (const s of lv.sources) {
+          if (!existingBars.has(s.barId)) {
+            existingBars.add(s.barId);
+            host.sources.push({
+              ...s,
+              distFromCenter: Number((s.rawPrice - host.price).toFixed(4)),
+              distFromCenterPct:
+                host.price > 0 ? Number((((s.rawPrice - host.price) / host.price) * 100).toFixed(4)) : 0,
+            });
+          }
+        }
+        host.sources.sort((a, b) => b.barDate.localeCompare(a.barDate));
+        host.repeatCount = existingBars.size;
+        host.repeatTier = repeatTierLabel(host.repeatCount);
+        host.totalProjections = host.sources.length;
+        host.zoneLow = Math.min(host.zoneLow, lv.zoneLow);
+        host.zoneHigh = Math.max(host.zoneHigh, lv.zoneHigh);
+        host.widthPoints = Number((host.zoneHigh - host.zoneLow).toFixed(2));
+        host.widthPct =
+          host.price > 0 ? Number(((host.widthPoints / host.price) * 100).toFixed(4)) : 0;
+        if (timeframe === 'D') {
+          host.nD = host.repeatCount;
+          host.totalD = host.sources.length;
+        } else {
+          host.nW = host.repeatCount;
+          host.totalW = host.sources.length;
+        }
+        host.score = timeframe === 'W' ? host.repeatCount * 2.5 : host.repeatCount;
+      }
+    }
+    return merged;
+  }
+
   return out;
 }
 
@@ -445,15 +491,49 @@ export function computeTTVideoMode({
 
   const standaloneWeekly = weeklyLevels
     .filter((wl) => !matchedWeeklyIds.has(wl.id))
-    .map((wl) => {
-      const isStrongWeekly = wl.repeatCount >= Math.max(4, effectiveWeeklyMin + 1);
-      return {
-        ...wl,
-        isMajor: isStrongWeekly,
-        majorReason: isStrongWeekly ? `Güçlü Haftalık Küme (${wl.repeatCount}x)` : null,
-        score: isStrongWeekly ? wl.score + 6 : wl.score,
-      };
-    });
+    .map((wl) => ({ ...wl }));
+
+  // Dynamic selective MAJOR threshold so MAJOR truly highlights ONLY the top ~8-14 fortresses
+  // (D+W Confluences + top-tier Weekly repeat outliers, never 50+ lines!).
+  const wCountsDesc = standaloneWeekly.map((w) => w.repeatCount).sort((a, b) => b - a);
+  const topWFloor =
+    wCountsDesc.length > 0
+      ? Math.max(
+          effectiveWeeklyMin + 1,
+          wCountsDesc[Math.min(7, wCountsDesc.length - 1)] // top ~8 Weekly fortresses
+        )
+      : 4;
+
+  const dCountsDesc = standaloneDaily.map((d) => d.repeatCount).sort((a, b) => b - a);
+  const topDFloor =
+    dCountsDesc.length > 0
+      ? Math.max(
+          effectiveDailyMin + 2,
+          dCountsDesc[Math.min(2, dCountsDesc.length - 1)] // only top 2-3 extreme Daily outliers
+        )
+      : 6;
+
+  for (const dl of standaloneDaily) {
+    if (dl.repeatCount >= topDFloor && dl.repeatCount >= effectiveDailyMin + 2) {
+      dl.isMajor = true;
+      dl.majorReason = `Ekstrem Günlük Yığılma (${dl.repeatCount}x)`;
+      dl.score += 4;
+    } else {
+      dl.isMajor = false;
+      dl.majorReason = null;
+    }
+  }
+
+  for (const wl of standaloneWeekly) {
+    if (wl.repeatCount >= topWFloor) {
+      wl.isMajor = true;
+      wl.majorReason = `Güçlü Haftalık Kale (${wl.repeatCount}x)`;
+      wl.score += 6;
+    } else {
+      wl.isMajor = false;
+      wl.majorReason = null;
+    }
+  }
 
   const levels = [...confluenceLevels, ...standaloneWeekly, ...standaloneDaily].sort(
     (a, b) => Number(b.isMajor) - Number(a.isMajor) || b.score - a.score || Math.abs(a.distPct) - Math.abs(b.distPct)

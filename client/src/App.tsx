@@ -101,7 +101,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
 
   const [showSuperFib, setShowSuperFib] = useState<boolean>(true);
-  const [showTTDaily, setShowTTDaily] = useState<boolean>(true);
+  const [showTTDaily, setShowTTDaily] = useState<boolean>(false);
   const [showTTWeekly, setShowTTWeekly] = useState<boolean>(true);
   const [ttMajorOnly, setTtMajorOnly] = useState<boolean>(false);
   const [weightedTop12Only, setWeightedTop12Only] = useState<boolean>(true);

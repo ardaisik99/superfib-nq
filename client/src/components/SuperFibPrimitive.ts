@@ -406,7 +406,7 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
         for (const lv of data.levels) {
           const y = series.priceToCoordinate(lv.price);
           if (y === null || y < 14 || y > H - 14) continue;
-          if (placedYs.every((py) => Math.abs(py - y) >= 44)) {
+          if (placedYs.every((py) => Math.abs(py - y) >= 52)) {
             const isHot = lv.id === data.hoveredLevelId || lv.id === data.selectedLevelId;
             placedYs.push(y);
             drawnIds.add(lv.id);

@@ -116,10 +116,10 @@ indicator("SuperFib — ${symbol} ${modeLabel} (${asOfDate})", shorttitle="TT Su
 // ============================================================================
 bool   i_showDW    = input.bool(true,  "${lblGroup3}")
 bool   i_showW     = input.bool(true,  "${lblGroup2}")
-bool   i_showD     = input.bool(true,  "${lblGroup1}")
+bool   i_showD     = input.bool(${mode === 'tt' ? 'false' : 'true'},  "${lblGroup1}")
 bool   i_showPWC   = input.bool(true,  "PWC Göster (Site / em-week.vercel.app)")
 float  i_pwcVal    = input.float(${pwcDefault}, "PWC Değeri (0 = Kapalı)", minval=0.0, step=0.01)
-float  i_bandPct   = input.float(10.0, "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5)
+float  i_bandPct   = input.float(5.0,  "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5)
 int    i_rightBars = input.int(8,      "Fiyattan Sağa Uzama (Mum Sayısı)", minval=1, maxval=60)
 string i_lblStyle  = input.string("Sade Kapsül", "Yazı Stili", options=["Sade Kapsül", "Şeffaf Metin"])
 string i_lblSize   = input.string("Küçük", "Yazı Boyutu", options=["Çok Küçük", "Küçük", "Normal"])
