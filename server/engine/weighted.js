@@ -32,17 +32,45 @@ import { projectBarLevels, roundPrice } from './projections.js';
 export const TIMEFRAME_WEIGHTS = { D: 1, W: 2, M: 3 };
 
 /**
- * Apply TT Vercel's multi-window recency stacking (3x / 2x / 1x) to a sorted bar list.
+ * Apply TT Vercel (`nq-superfib-levels.vercel.app`) exact calendar-day multi-window
+ * recency stacking (3x / 2x / 1x):
+ *   - Daily  : last 30 / 60 / 90 calendar days
+ *   - Weekly : last 1 / 2 / 3 years (365 / 730 / 1095 days)
+ *   - Monthly: last 4 / 5 / 6 years (1461 / 1826 / 2192 days)
  */
-export function applyMultiWindowWeights(bars, w1, w2, w3) {
+export function applyMultiWindowWeights(bars, days1, days2, days3, asOfDate = null) {
+  if (!bars || bars.length === 0) return [];
+  const lastBar = bars[bars.length - 1];
+  const anchorStr = asOfDate || lastBar.endDate || lastBar.date;
+  const anchorMs = anchorStr ? Date.parse(`${anchorStr}T23:59:59Z`) : NaN;
+  const DAY_MS = 86400000;
+
+  if (Number.isFinite(anchorMs)) {
+    const result = [];
+    for (const b of bars) {
+      const bStr = b.endDate || b.date;
+      const bMs = bStr ? Date.parse(`${bStr}T12:00:00Z`) : NaN;
+      if (!Number.isFinite(bMs)) continue;
+      const ageDays = Math.max(0, (anchorMs - bMs) / DAY_MS);
+      if (ageDays <= days3) {
+        let recencyWeight = 1;
+        if (ageDays <= days1) recencyWeight = 3;
+        else if (ageDays <= days2) recencyWeight = 2;
+        result.push({ ...b, recencyWeight });
+      }
+    }
+    return result;
+  }
+
+  // Fallback for synthetic bars without ISO dates
   const n = bars.length;
-  const start = Math.max(0, n - w3);
+  const start = Math.max(0, n - days3);
   const result = [];
   for (let i = start; i < n; i++) {
-    const ageFromEnd = n - 1 - i; // 0 = most recent completed bar
+    const ageFromEnd = n - 1 - i;
     let recencyWeight = 1;
-    if (ageFromEnd < w1) recencyWeight = 3;
-    else if (ageFromEnd < w2) recencyWeight = 2;
+    if (ageFromEnd < days1) recencyWeight = 3;
+    else if (ageFromEnd < days2) recencyWeight = 2;
     result.push({ ...bars[i], recencyWeight });
   }
   return result;
@@ -90,11 +118,13 @@ export function computeWeightedSuperFib({
   allWeeklyBars = null,
   allMonthlyBars = null,
   refPrice,
-  windowMode = 'date_range', // 'date_range' | 'tt_multi_window'
+  gridAnchorPrice = null, // completed daily close (stable grid matching TT Vercel, zero intraday jitter)
+  asOfDate = null,
+  windowMode = 'tt_multi_window', // 'tt_multi_window' (TT Vercel default) | 'date_range'
   widthMode = 'percent', // 'percent' | 'fixed'
-  tolPct = 0.15, // total zone width in % (TT Vercel verified: 0.15% => ±0.075% radius)
+  tolPct = 0.15, // TT Vercel verified: ±0.15% triangular kernel radius, 0.15% (~39 pts) zone width
   fixedWidthPoints = 39, // total zone width in points if widthMode === 'fixed'
-  bandPct = 10.0, // ±10% band around refPrice
+  bandPct = 10.0, // ±10% band around anchor price (TT Vercel verified)
   gridSize = 501,
   weights = TIMEFRAME_WEIGHTS,
   projectionConfig = {},
@@ -114,19 +144,20 @@ export function computeWeightedSuperFib({
 
   const dSrc =
     windowMode === 'tt_multi_window'
-      ? applyMultiWindowWeights(allDailyBars || dailyBars, 30, 60, 90)
+      ? applyMultiWindowWeights(allDailyBars || dailyBars, 30, 60, 90, asOfDate)
       : dailyBars.map((b) => ({ ...b, recencyWeight: 1 }));
   const wSrc =
     windowMode === 'tt_multi_window'
-      ? applyMultiWindowWeights(allWeeklyBars || weeklyBars, 52, 104, 156)
+      ? applyMultiWindowWeights(allWeeklyBars || weeklyBars, 365, 730, 1095, asOfDate)
       : weeklyBars.map((b) => ({ ...b, recencyWeight: 1 }));
   const mSrc =
     windowMode === 'tt_multi_window'
-      ? applyMultiWindowWeights(allMonthlyBars || monthlyBars, 48, 60, 72)
+      ? applyMultiWindowWeights(allMonthlyBars || monthlyBars, 4 * 365.25, 5 * 365.25, 6 * 365.25, asOfDate)
       : monthlyBars.map((b) => ({ ...b, recencyWeight: 1 }));
 
-  const lo = refPrice * (1 - bandPct / 100);
-  const hi = refPrice * (1 + bandPct / 100);
+  const anchor = Number.isFinite(gridAnchorPrice) && gridAnchorPrice > 0 ? gridAnchorPrice : refPrice;
+  const lo = anchor * (1 - bandPct / 100);
+  const hi = anchor * (1 + bandPct / 100);
   const step = (hi - lo) / (gridSize - 1);
 
   const pxGrid = new Float64Array(gridSize);
@@ -134,13 +165,18 @@ export function computeWeightedSuperFib({
     pxGrid[i] = lo + i * step;
   }
 
+  // Verified from nq-superfib-levels.vercel.app:
+  // - Triangular kernel measures projections within ±tolPct% (±0.15% -> ~±39 pts at NQ 26,000)
+  // - Displayed zone band width is tolPct% total (±0.075% -> ~39 pts wide at NQ 26,000)
+  const getKernelRadius = (price) =>
+    widthMode === 'fixed' ? Math.max(tickSize * 2, fixedWidthPoints) : (price * tolPct) / 100;
   const getHalfWidth = (price) =>
     widthMode === 'fixed' ? Math.max(tickSize, fixedWidthPoints / 2) : (price * tolPct) / 200;
 
-  const pad = getHalfWidth(hi) * 2;
+  const pad = getKernelRadius(hi);
   const projCfg = { ...projectionConfig, tickSize };
 
-  // Collect projections inside [lo - pad, hi + pad] separately per TF
+  // Collect projections inside [lo, hi] separately per TF (exact match to TT Vercel band filtering)
   const projsByTf = { D: [], W: [], M: [] };
   const collect = (bars, tfKey) => {
     const out = projsByTf[tfKey];
@@ -183,13 +219,13 @@ export function computeWeightedSuperFib({
     if (arr.length === 0) continue;
     for (let i = 0; i < gridSize; i++) {
       const p = pxGrid[i];
-      const hw = getHalfWidth(p);
-      let idx = lowerBound(arr, p - hw);
+      const kr = getKernelRadius(p);
+      let idx = lowerBound(arr, p - kr);
       let acc = 0;
       while (idx < arr.length) {
         const d = Math.abs(arr[idx].rawPrice - p);
-        if (arr[idx].rawPrice > p + hw) break;
-        const w = 1 - d / hw;
+        if (arr[idx].rawPrice > p + kr) break;
+        const w = 1 - d / kr;
         if (w > 0) acc += w * (arr[idx].recencyWeight || 1);
         idx++;
       }

@@ -209,8 +209,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onUpdate('windowMode', e.target.value as 'date_range' | 'tt_multi_window')
                   }
                 >
+                  <option value="tt_multi_window">TT Vercel Çoklu Pencere (30/60/90g · 1/2/3y · 4/5/6y)</option>
                   <option value="date_range">Seçili Tarih Aralığı (2024+)</option>
-                  <option value="tt_multi_window">TT Vercel Çoklu Pencere (30/60/90g)</option>
                 </select>
               </div>
               <div className="settings-row">

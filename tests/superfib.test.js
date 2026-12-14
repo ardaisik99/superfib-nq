@@ -14,7 +14,7 @@ import {
   isDailyBarCompleted,
 } from '../server/engine/bars.js';
 import { computeClassicSuperFib, getAutoMinRepeat } from '../server/engine/classic.js';
-import { computeWeightedSuperFib, meanAndStd } from '../server/engine/weighted.js';
+import { computeWeightedSuperFib, meanAndStd, applyMultiWindowWeights } from '../server/engine/weighted.js';
 import {
   computeTTDailyBias,
   computeTTVideoMode,
@@ -578,4 +578,30 @@ test('12. CME Sunday 18:00 ET futures bar maps to Monday (new week), stays unclo
   assert.ok(sampleAdio.some((p) => p.direction === 'midpoint' && p.rawPrice === 20100));
   assert.ok(sampleAdio.some((p) => p.direction === 'upper' && p.k === 1 && p.rawPrice === 20400));
   assert.ok(sampleAdio.some((p) => p.direction === 'lower' && p.k === -0.25 && p.rawPrice === 19950));
+});
+
+test('13. TT Vercel exact weighted preset (46 ratios) & calendar multi-window 3x/2x/1x recency stacking', () => {
+  const sample = projectBarLevels(
+    { id: '2025-01', date: '2025-01-31', high: 22093.5, low: 20694, timeframe: 'M' },
+    { preset: 'tt_vercel', minK: 0.25, maxK: 6.0, step: 0.25, includeMidpoint: true, tickSize: 0.25 }
+  );
+  // Exact 46 ratios verified from nq-superfib-levels.vercel.app: 1 midpoint + 21 upper (1.00..6.00) + 24 lower (0.25..6.00)
+  assert.equal(sample.length, 46);
+  assert.ok(!sample.some((p) => p.direction === 'upper' && p.k < 1.0));
+  // Verified live TT zone #2 source: Jan 2025 +3.50x = 26991.75 exact!
+  const p35 = sample.find((p) => p.direction === 'upper' && p.k === 3.5);
+  assert.equal(p35.roundedPrice, 26991.75);
+
+  // Calendar-day 30 / 60 / 90 day stacking check
+  const bars = [
+    { id: 'old', date: '2026-08-01', high: 100, low: 90 }, // >90d -> excluded
+    { id: 'd75', date: '2026-09-26', high: 100, low: 90 }, // 75d -> 1x
+    { id: 'd45', date: '2026-10-26', high: 100, low: 90 }, // 45d -> 2x
+    { id: 'd10', date: '2026-11-30', high: 100, low: 90 }, // 10d -> 3x
+  ];
+  const stacked = applyMultiWindowWeights(bars, 30, 60, 90, '2026-12-10');
+  assert.equal(stacked.length, 3);
+  assert.equal(stacked.find((b) => b.id === 'd75').recencyWeight, 1);
+  assert.equal(stacked.find((b) => b.id === 'd45').recencyWeight, 2);
+  assert.equal(stacked.find((b) => b.id === 'd10').recencyWeight, 3);
 });

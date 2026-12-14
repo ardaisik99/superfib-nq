@@ -305,7 +305,7 @@ export function buildAnalyzePayload({
       : 0;
 
   const projectionConfig = {
-    preset: query.preset === 'tt_vercel' ? 'tt_vercel' : 'symmetric',
+    preset: query.preset === 'symmetric' ? 'symmetric' : 'tt_vercel',
     minK: parseNum(query.minK, 0.25),
     maxK: parseNum(query.maxK, 6.0),
     step: parseNum(query.step, 0.25) === 0.5 ? 0.5 : 0.25,
@@ -346,11 +346,13 @@ export function buildAnalyzePayload({
     allWeeklyBars: allCompletedWeekly.filter((b) => b.date <= effectiveEnd),
     allMonthlyBars: allCompletedMonthly.filter((b) => b.date <= effectiveEnd),
     refPrice,
-    windowMode: query.windowMode === 'tt_multi_window' ? 'tt_multi_window' : 'date_range',
+    gridAnchorPrice: lastCompletedBar?.close || refPrice,
+    asOfDate: effectiveEnd,
+    windowMode: query.windowMode === 'date_range' ? 'date_range' : 'tt_multi_window',
     widthMode: query.widthMode === 'fixed' ? 'fixed' : 'percent',
     tolPct: parseNum(query.tolPct, 0.15),
     fixedWidthPoints: parseNum(query.fixedWidthPoints, inst.defaultFixedZoneWidth),
-    bandPct: parseNum(query.bandPct, 12),
+    bandPct: parseNum(query.bandPct, 10),
     projectionConfig,
     tickSize: inst.tickSize,
     minScore: parseNum(query.minScore, 0.2),

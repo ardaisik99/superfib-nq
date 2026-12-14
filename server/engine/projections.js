@@ -69,7 +69,7 @@ export function projectBarLevels(bar, userConfig = {}) {
 
   const upperMultipliers =
     cfg.preset === 'tt_vercel'
-      ? buildMultiplierList(Math.max(cfg.minK, 0.5), cfg.maxK, cfg.step)
+      ? buildMultiplierList(Math.max(cfg.minK, 1.0), cfg.maxK, cfg.step)
       : buildMultiplierList(cfg.minK, cfg.maxK, cfg.step);
 
   const lowerMultipliers = buildMultiplierList(cfg.minK, cfg.maxK, cfg.step);
