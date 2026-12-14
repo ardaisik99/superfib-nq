@@ -1,33 +1,174 @@
 //@version=5
-indicator("SuperFib — NQ=F TT Modu (2026-12-11)", shorttitle="TT SuperFib", overlay=true, max_lines_count=500, max_labels_count=500)
+indicator("SuperFib POI — NQ=F TT Modu (2026-12-11)", shorttitle="TT SuperFib POI", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
 
 // ============================================================================
-// SAF ÇİZİCİ (Hesaplama YOK · EM YOK · Sitedeki Birebir Değerler · 0 Kasma)
-// Kaynak: superfib-nq.vercel.app | NQ=F · AdioAesa/superfib Birebir (0,01) · 169 Seviye (2026-12-11)
+// AKILLI ÇİZİCİ: Sitedeki Birebir TT Modu Değerleri + Bölge Birleştirme + POI Filtresi
+// Kaynak: superfib-nq.vercel.app | NQ=F · TT Modu · 169 Seviye (2026-12-11)
+// EM YOK · request.security YOK · Sadece barstate.islast'ta çizim (0 Kasma)
 // ============================================================================
-bool   i_showDW    = input.bool(true,  "Çakışma ★ & Monthly 2x+ Göster (Altın)")
-bool   i_showW     = input.bool(true,  "Weekly 2x+ SuperFib Göster (Kırmızı)")
-bool   i_showD     = input.bool(false, "Daily 3x+ SuperFib Göster (Mavi)")
-bool   i_showPWC   = input.bool(true,  "PWC Göster (Site / em-week.vercel.app)")
-float  i_pwcVal    = input.float(26312.85, "PWC Değeri (0 = Kapalı)", minval=0.0, step=0.01)
-float  i_bandPct   = input.float(5.0,  "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5)
-int    i_rightBars = input.int(8,      "Fiyattan Sağa Uzama (Mum Sayısı)", minval=1, maxval=60)
-string i_lblStyle  = input.string("Sade Kapsül", "Yazı Stili", options=["Sade Kapsül", "Şeffaf Metin"])
-string i_lblSize   = input.string("Küçük", "Yazı Boyutu", options=["Çok Küçük", "Küçük", "Normal"])
+string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
+bool   i_mergeZones = input.bool(true,  "Yakın Çizgileri Tek Alan (Bölge) Yap", group=GRP_FILT)
+float  i_zoneGapPct = input.float(0.20, "Bölge Birleştirme Eşiği (%)", minval=0.02, maxval=1.50, step=0.02, group=GRP_FILT, tooltip="Birbirine bu yüzde içindeki yakın çizgileri tek yarı-şeffaf kutu (alan) yapar. NQ'da %0.20 ≈ 50 puan.")
+bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca PDH/PDL, PWH/PWL, PWC, Swing H/L veya açık FVG ile çakışan SuperFib çizgi/bölgelerini gösterir.")
+float  i_poiTolPct  = input.float(0.20, "POI Çakışma Toleransı (%)", minval=0.05, maxval=1.00, step=0.05, group=GRP_FILT, tooltip="Bir SuperFib çizgisi/bölgesi POI'ye bu mesafe içindeyse çakışma etiketi [PDH/PDL/FVG/SWING] alır.")
+bool   i_poiPDHL    = input.bool(true,  "POI: PDH / PDL & PWH / PWL", group=GRP_FILT)
+bool   i_poiSwing   = input.bool(true,  "POI: Swing High / Low Tepeleri", group=GRP_FILT)
+bool   i_poiFvg     = input.bool(true,  "POI: Açık (Kapanmamış) FVG Bölgeleri", group=GRP_FILT)
+int    i_pivLen     = input.int(5,      "Swing Pivot Hassasiyeti (Sağ/Sol Mum)", minval=2, maxval=20, group=GRP_FILT)
 
-color  i_colDW     = input.color(color.rgb(217, 119, 6), "Altın (MAJOR ★)")
-color  i_colW      = input.color(color.rgb(220, 38, 38), "Kırmızı (Weekly)")
-color  i_colD      = input.color(color.rgb(37, 99, 235), "Mavi (Daily)")
-color  i_colPWC    = input.color(color.rgb(217, 119, 6), "Amber (PWC)")
+string GRP_POOL = "2. SuperFib Havuzları & PWC"
+bool   i_showDW    = input.bool(true,  "Çakışma ★ & Monthly 2x+ Göster (Altın)", group=GRP_POOL)
+bool   i_showW     = input.bool(true,  "Weekly 2x+ SuperFib Göster (Kırmızı)", group=GRP_POOL)
+bool   i_showD     = input.bool(false, "Daily 3x+ SuperFib Göster (Mavi)", group=GRP_POOL)
+bool   i_showPWC   = input.bool(true,  "PWC Göster (Site / em-week.vercel.app)", group=GRP_POOL)
+float  i_pwcVal    = input.float(26312.85, "PWC Değeri (0 = Kapalı)", minval=0.0, step=0.01, group=GRP_POOL)
+float  i_bandPct   = input.float(5.0,  "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5, group=GRP_POOL)
 
+string GRP_STYLE = "3. Görünüm"
+int    i_rightBars = input.int(8,      "Fiyattan Sağa Uzama (Mum Sayısı)", minval=1, maxval=60, group=GRP_STYLE)
+string i_lblStyle  = input.string("Sade Kapsül", "Yazı Stili", options=["Sade Kapsül", "Şeffaf Metin"], group=GRP_STYLE)
+string i_lblSize   = input.string("Çok Küçük",   "Yazı Boyutu", options=["Çok Küçük", "Küçük", "Normal"], group=GRP_STYLE)
+color  i_colDW     = input.color(color.rgb(217, 119, 6), "Altın (Çakışma / Monthly)", group=GRP_STYLE)
+color  i_colW      = input.color(color.rgb(220, 38, 38), "Kırmızı (Weekly)", group=GRP_STYLE)
+color  i_colD      = input.color(color.rgb(37, 99, 235), "Mavi (Daily)", group=GRP_STYLE)
+color  i_colPWC    = input.color(color.rgb(217, 119, 6), "Amber (PWC)", group=GRP_STYLE)
+
+// ============================================================================
+// HAFİF GERÇEK ZAMANLI POI İZLEYİCİ (0 request.security · O(1) bellek)
+// ============================================================================
+var float curDayH = na
+var float curDayL = na
+var float pdh     = na
+var float pdl     = na
+if timeframe.change("D")
+    pdh := curDayH
+    pdl := curDayL
+    curDayH := high
+    curDayL := low
+else
+    curDayH := na(curDayH) ? high : math.max(curDayH, high)
+    curDayL := na(curDayL) ? low  : math.min(curDayL, low)
+
+var float curWkH = na
+var float curWkL = na
+var float pwh    = na
+var float pwl    = na
+if timeframe.change("W")
+    pwh := curWkH
+    pwl := curWkL
+    curWkH := high
+    curWkL := low
+else
+    curWkH := na(curWkH) ? high : math.max(curWkH, high)
+    curWkL := na(curWkL) ? low  : math.min(curWkL, low)
+
+// Swing High / Low POI havuzu (son 24 tepe ve 24 dip)
+var array<float> swingHs = array.new<float>()
+var array<float> swingLs = array.new<float>()
+float ph = ta.pivothigh(high, i_pivLen, i_pivLen)
+float pl = ta.pivotlow(low, i_pivLen, i_pivLen)
+if not na(ph)
+    array.push(swingHs, ph)
+    if array.size(swingHs) > 24
+        array.shift(swingHs)
+if not na(pl)
+    array.push(swingLs, pl)
+    if array.size(swingLs) > 24
+        array.shift(swingLs)
+
+// Açık (Kapanmamış) ICT FVG havuzu (son 16 açık boşluk)
+var array<float> fvgLo = array.new<float>()
+var array<float> fvgHi = array.new<float>()
+if bar_index >= 2
+    // Kapanmış FVG'leri temizle
+    int fi = array.size(fvgLo) - 1
+    while fi >= 0
+        float flo = array.get(fvgLo, fi)
+        float fhi = array.get(fvgHi, fi)
+        float fmid = (flo + fhi) * 0.5
+        if low <= fmid and high >= fmid
+            array.remove(fvgLo, fi)
+            array.remove(fvgHi, fi)
+        fi -= 1
+    // Yeni Bullish / Bearish FVG ekle (anlamlı boşluk >= %0.03)
+    if low > high[2] and (low - high[2]) / math.max(close, 1.0) >= 0.0003
+        array.push(fvgLo, high[2])
+        array.push(fvgHi, low)
+    else if high < low[2] and (low[2] - high) / math.max(close, 1.0) >= 0.0003
+        array.push(fvgLo, high)
+        array.push(fvgHi, low[2])
+    if array.size(fvgLo) > 16
+        array.shift(fvgLo)
+        array.shift(fvgHi)
+
+// ============================================================================
+// ÇİZİM & POI EŞLEŞTİRME YARDIMCILARI
+// ============================================================================
 var array<line>  drawnLines  = array.new<line>()
+var array<box>   drawnBoxes  = array.new<box>()
 var array<label> drawnLabels = array.new<label>()
 var int lastBar = -1
 
 string lblSize = i_lblSize == "Çok Küçük" ? size.tiny : i_lblSize == "Normal" ? size.normal : size.small
 bool   isPill  = i_lblStyle == "Sade Kapsül"
 
-f_draw_one(array<line> lns, array<label> lbs, float px, string txt, color col, int lw, string lstyle, int xEnd, bool usePill, string lsz) =>
+f_collect_batch(array<float> outPx, array<int> outPl, array<string> outTg, array<float> pxs, array<int> pls, array<string> tgs, float bandPct, bool sDW, bool sW, bool sD) =>
+    for i = 0 to array.size(pxs) - 1
+        float px = array.get(pxs, i)
+        int   pl = array.get(pls, i)
+        bool  ok = (pl == 3 and sDW) or (pl == 2 and sW) or (pl == 1 and sD)
+        if ok and math.abs(px - close) / math.max(close, 1.0) * 100.0 <= bandPct
+            array.push(outPx, px)
+            array.push(outPl, pl)
+            array.push(outTg, array.get(tgs, i))
+
+f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, bool useFvg, float pwcVal, float vPdh, float vPdl, float vPwh, float vPwl, array<float> sHs, array<float> sLs, array<float> fLo, array<float> fHi) =>
+    float mid = (zLo + zHi) * 0.5
+    float tol = mid * tolPct / 100.0
+    float loT = zLo - tol
+    float hiT = zHi + tol
+    string hit = ""
+    if pwcVal > 0.0 and pwcVal >= loT and pwcVal <= hiT
+        hit := "PWC"
+    if usePDHL
+        if not na(vPdh) and vPdh >= loT and vPdh <= hiT
+            hit := hit == "" ? "PDH" : hit + "+PDH"
+        if not na(vPdl) and vPdl >= loT and vPdl <= hiT
+            hit := hit == "" ? "PDL" : hit + "+PDL"
+        if not na(vPwh) and vPwh >= loT and vPwh <= hiT
+            hit := hit == "" ? "PWH" : hit + "+PWH"
+        if not na(vPwl) and vPwl >= loT and vPwl <= hiT
+            hit := hit == "" ? "PWL" : hit + "+PWL"
+    if useFvg and array.size(fLo) > 0
+        bool fvgHit = false
+        for i = 0 to array.size(fLo) - 1
+            if array.get(fHi, i) >= loT and array.get(fLo, i) <= hiT
+                fvgHit := true
+                break
+        if fvgHit
+            hit := hit == "" ? "FVG" : hit + "+FVG"
+    if useSwing and hit == ""
+        bool swH = false
+        if array.size(sHs) > 0
+            for i = 0 to array.size(sHs) - 1
+                float sh = array.get(sHs, i)
+                if sh >= loT and sh <= hiT
+                    swH := true
+                    break
+        bool swL = false
+        if not swH and array.size(sLs) > 0
+            for i = 0 to array.size(sLs) - 1
+                float sl = array.get(sLs, i)
+                if sl >= loT and sl <= hiT
+                    swL := true
+                    break
+        if swH
+            hit := "SWING H"
+        else if swL
+            hit := "SWING L"
+    hit
+
+f_draw_line(array<line> lns, array<label> lbs, float px, string txt, color col, int lw, string lstyle, int xEnd, bool usePill, string lsz) =>
     line ln = line.new(x1=math.max(0, bar_index - 1), y1=px, x2=xEnd, y2=px, xloc=xloc.bar_index, extend=extend.left, color=col, style=lstyle, width=lw)
     color bg = usePill ? color.new(col, 12) : color.new(color.white, 100)
     color fg = usePill ? color.white : col
@@ -35,15 +176,14 @@ f_draw_one(array<line> lns, array<label> lbs, float px, string txt, color col, i
     array.push(lns, ln)
     array.push(lbs, lb)
 
-f_draw_batch(array<line> lns, array<label> lbs, array<float> pxs, array<int> pls, array<string> tgs, int xEnd, float bandPct, bool sDW, bool sW, bool sD, color cDW, color cW, color cD, bool usePill, string lsz) =>
-    for i = 0 to array.size(pxs) - 1
-        float px = array.get(pxs, i)
-        int   pl = array.get(pls, i)
-        bool  ok = (pl == 3 and sDW) or (pl == 2 and sW) or (pl == 1 and sD)
-        if ok and math.abs(px - close) / math.max(close, 1.0) * 100.0 <= bandPct
-            color c  = pl == 3 ? cDW : pl == 2 ? cW : cD
-            int   lw = pl == 3 ? 2 : 1
-            f_draw_one(lns, lbs, px, array.get(tgs, i), c, lw, line.style_solid, xEnd, usePill, lsz)
+f_draw_zone(array<box> bxs, array<label> lbs, float zLo, float zHi, string txt, color col, int lw, int xEnd, bool usePill, string lsz) =>
+    box bx = box.new(left=math.max(0, bar_index - 1), top=zHi, right=xEnd, bottom=zLo, xloc=xloc.bar_index, extend=extend.left, border_color=color.new(col, 25), border_width=lw, bgcolor=color.new(col, 84))
+    float mid = (zLo + zHi) * 0.5
+    color bg = usePill ? color.new(col, 10) : color.new(color.white, 100)
+    color fg = usePill ? color.white : col
+    label lb = label.new(x=xEnd, y=mid, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz)
+    array.push(bxs, bx)
+    array.push(lbs, lb)
 
 if barstate.islast and bar_index != lastBar
     lastBar := bar_index
@@ -51,57 +191,87 @@ if barstate.islast and bar_index != lastBar
         for i = 0 to array.size(drawnLines) - 1
             line.delete(array.get(drawnLines, i))
         array.clear(drawnLines)
+    if array.size(drawnBoxes) > 0
+        for i = 0 to array.size(drawnBoxes) - 1
+            box.delete(array.get(drawnBoxes, i))
+        array.clear(drawnBoxes)
     if array.size(drawnLabels) > 0
         for i = 0 to array.size(drawnLabels) - 1
             label.delete(array.get(drawnLabels, i))
         array.clear(drawnLabels)
 
     int xEnd = bar_index + i_rightBars
+    array<float>  allPx = array.new<float>()
+    array<int>    allPl = array.new<int>()
+    array<string> allTg = array.new<string>()
 
-    array<float>  p1 = array.from(26399.00, 26435.00, 26378.38, 26505.50, 26520.00, 26284.63, 26274.00, 26260.00, 26231.50, 26586.00, 26141.75, 26682.50, 26107.00, 26712.50, 26751.25, 25943.00, 26922.25, 25834.75, 27000.88, 25798.75)
-    array<int>    g1 = array.from(2, 2, 1, 1, 2, 2, 1, 2, 1, 2, 2, 1, 2, 1, 2, 1, 2, 1, 1, 1)
-    array<string> t1 = array.from("W 2x  26399.00", "W 2x  26435.00", "D 3x  26378.38", "D 3x  26505.50", "W 2x  26520.00", "W 2x  26284.63", "D 3x  26274.00", "W 2x  26260.00", "D 3x  26231.50", "W 2x  26586.00", "W 2x  26141.75", "D 3x  26682.50", "W 2x  26107.00", "D 3x  26712.50", "W 2x  26751.25", "D 3x  25943.00", "W 2x  26922.25", "D 3x  25834.75", "D 3x  27000.88", "D 3x  25798.75")
-    f_draw_batch(drawnLines, drawnLabels, p1, g1, t1, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+    f_collect_batch(allPx, allPl, allTg, array.from(26435.00, 26399.00, 26378.38, 26505.50, 26520.00, 26284.63, 26274.00, 26586.00, 26260.00, 26231.50, 26682.50, 26141.75, 26712.50, 26107.00, 26751.25, 25943.00, 26922.25, 27000.88, 25834.75, 27034.00), array.from(2, 2, 1, 1, 2, 2, 1, 2, 2, 1, 1, 2, 1, 2, 2, 1, 2, 1, 1, 2), array.from("W 2x  26435.00", "W 2x  26399.00", "D 3x  26378.38", "D 3x  26505.50", "W 2x  26520.00", "W 2x  26284.63", "D 3x  26274.00", "W 2x  26586.00", "W 2x  26260.00", "D 3x  26231.50", "D 3x  26682.50", "W 2x  26141.75", "D 3x  26712.50", "W 2x  26107.00", "W 2x  26751.25", "D 3x  25943.00", "W 2x  26922.25", "D 3x  27000.88", "D 3x  25834.75", "W 2x  27034.00"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(27048.81, 25798.75, 27067.75, 27078.75, 25733.25, 27129.00, 25717.50, 27155.50, 25693.00, 25670.00, 25654.75, 27195.00, 25637.50, 27238.75, 27270.50, 27339.25, 25487.63, 27373.75, 25444.75, 25354.50), array.from(2, 1, 1, 3, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 3, 1, 2, 1), array.from("W 2x  27048.81", "D 3x  25798.75", "D 3x  27067.75", "D+W ★  27078.75", "D 3x  25733.25", "D 3x  27129.00", "W 2x  25717.50", "D 3x  27155.50", "D 3x  25693.00", "D 3x  25670.00", "W 3x  25654.75", "D 3x  27195.00", "D 4x  25637.50", "D 4x  27238.75", "D 3x  27270.50", "D 3x  27339.25", "D+W ★  25487.63", "D 3x  27373.75", "W 2x  25444.75", "D 5x  25354.50"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(25316.63, 27536.25, 27542.50, 25291.75, 27570.25, 25275.00, 27579.50, 25245.00, 25202.50, 27674.00, 25059.75, 27795.00, 25034.00, 24804.75, 28060.25, 24778.75, 24750.75, 24726.75, 24686.50, 24667.81), array.from(2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1), array.from("W 2x  25316.63", "D 3x  27536.25", "D 3x  27542.50", "D 3x  25291.75", "W 2x  27570.25", "D 3x  25275.00", "W 2x  27579.50", "D 3x  25245.00", "D 3x  25202.50", "D 3x  27674.00", "D 3x  25059.75", "D 4x  27795.00", "D 4x  25034.00", "W 2x  24804.75", "W 2x  28060.25", "W 2x  24778.75", "D 3x  24750.75", "D 4x  24726.75", "D 3x  24686.50", "D 3x  24667.81"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(24646.00, 24641.75, 28237.38, 28261.25, 28279.25, 24476.75, 24444.00, 24435.94, 24409.44, 24342.25, 24308.75, 24263.75, 24231.75, 24221.63, 24120.00, 24108.75, 24043.00, 24026.38, 23986.50, 23956.25), array.from(2, 3, 2, 2, 2, 2, 1, 1, 2, 2, 1, 2, 1, 2, 2, 2, 1, 1, 1, 1), array.from("W 2x  24646.00", "D+W ★  24641.75", "W 2x  28237.38", "W 2x  28261.25", "W 2x  28279.25", "W 2x  24476.75", "D 3x  24444.00", "D 3x  24435.94", "W 2x  24409.44", "W 2x  24342.25", "D 3x  24308.75", "W 2x  24263.75", "D 3x  24231.75", "W 2x  24221.63", "W 2x  24120.00", "W 2x  24108.75", "D 3x  24043.00", "D 3x  24026.38", "D 3x  23986.50", "D 3x  23956.25"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(23845.00, 23792.75, 23772.50, 29076.50, 23761.25, 23739.75, 23689.00, 29195.00, 23637.25, 23621.25, 23536.88, 23532.00, 23526.00, 23515.00, 23479.00, 23425.88, 23380.50, 23367.00, 23306.75, 23256.00), array.from(1, 3, 1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1), array.from("D 3x  23845.00", "D+W ★  23792.75", "D 3x  23772.50", "D 3x  29076.50", "D 3x  23761.25", "D 3x  23739.75", "D 3x  23689.00", "W 2x  29195.00", "D+W ★  23637.25", "D 3x  23621.25", "D 3x  23536.88", "D 3x  23532.00", "D 3x  23526.00", "D 3x  23515.00", "W 2x  23479.00", "D 3x  23425.88", "D 3x  23380.50", "D 3x  23367.00", "W 2x  23306.75", "D 3x  23256.00"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(23234.13, 29631.00, 23206.50, 23148.50, 23062.50, 23047.50, 23045.19, 23032.00, 23027.38, 23025.25, 23009.50, 22990.75, 22961.50, 22958.75, 22939.25, 22934.75, 22892.50, 22881.50, 22859.75, 22850.00), array.from(2, 1, 1, 1, 1, 3, 2, 2, 2, 2, 2, 1, 3, 1, 3, 1, 1, 1, 2, 1), array.from("W 2x  23234.13", "D 3x  29631.00", "D 3x  23206.50", "D 3x  23148.50", "D 3x  23062.50", "D+W ★  23047.50", "W 2x  23045.19", "W 2x  23032.00", "W 2x  23027.38", "W 2x  23025.25", "W 2x  23009.50", "D 3x  22990.75", "D+W ★  22961.50", "D 3x  22958.75", "D+W ★  22939.25", "D 3x  22934.75", "D 3x  22892.50", "D 3x  22881.50", "W 2x  22859.75", "D 3x  22850.00"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(22816.00, 22795.63, 22782.00, 22772.75, 22769.50, 22751.25, 22745.75, 22709.25, 22703.25, 22694.00, 22670.25, 22653.50, 22614.38, 22606.31, 22590.00, 22556.00, 22512.50, 22502.00, 22489.00, 22488.75), array.from(1, 1, 1, 1, 1, 3, 2, 1, 1, 1, 2, 1, 1, 2, 1, 3, 1, 2, 1, 1), array.from("D 3x  22816.00", "D 3x  22795.63", "D 3x  22782.00", "D 3x  22772.75", "D 3x  22769.50", "D+W ★  22751.25", "W 2x  22745.75", "D 3x  22709.25", "D 3x  22703.25", "D 3x  22694.00", "W 2x  22670.25", "D 3x  22653.50", "D 3x  22614.38", "W 2x  22606.31", "D 3x  22590.00", "D+W ★  22556.00", "D 3x  22512.50", "W 2x  22502.00", "D 3x  22489.00", "D 3x  22488.75"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(22472.75, 22432.50, 22402.75, 22385.00, 22361.25, 30536.00, 22294.25, 22276.00, 22213.75, 30663.75, 22183.13, 22107.00, 22096.00, 30765.00, 22069.38, 22004.75, 21976.50, 21966.00, 21957.50, 21953.75), array.from(1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1, 2, 2, 1, 1, 3, 1, 1, 1, 1), array.from("D 3x  22472.75", "D 3x  22432.50", "D 3x  22402.75", "D 3x  22385.00", "W 2x  22361.25", "M 2x  30536.00", "D 3x  22294.25", "D 4x  22276.00", "D 3x  22213.75", "D 3x  30663.75", "D 3x  22183.13", "W 2x  22107.00", "W 2x  22096.00", "D 3x  30765.00", "D 3x  22069.38", "D+W ★  22004.75", "D 3x  21976.50", "D 3x  21966.00", "D 3x  21957.50", "D 3x  21953.75"), i_bandPct, i_showDW, i_showW, i_showD)
+    f_collect_batch(allPx, allPl, allTg, array.from(21894.50, 21875.00, 21874.50, 21801.25, 21777.50, 21729.50, 21716.00, 21694.00, 21676.19), array.from(1, 1, 1, 3, 1, 1, 1, 1, 3), array.from("D 4x  21894.50", "D 3x  21875.00", "D 3x  21874.50", "D+W ★  21801.25", "D 3x  21777.50", "D 3x  21729.50", "D 3x  21716.00", "D 3x  21694.00", "D+W ★  21676.19"), i_bandPct, i_showDW, i_showW, i_showD)
 
-    array<float>  p2 = array.from(27034.00, 27048.81, 27067.75, 27078.75, 25733.25, 25717.50, 25693.00, 27129.00, 25670.00, 27155.50, 25654.75, 25637.50, 27195.00, 27238.75, 27270.50, 25487.63, 27339.25, 25444.75, 27373.75, 25354.50)
-    array<int>    g2 = array.from(2, 2, 1, 3, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 3, 1, 2, 1, 1)
-    array<string> t2 = array.from("W 2x  27034.00", "W 2x  27048.81", "D 3x  27067.75", "D+W ★  27078.75", "D 3x  25733.25", "W 2x  25717.50", "D 3x  25693.00", "D 3x  27129.00", "D 3x  25670.00", "D 3x  27155.50", "W 3x  25654.75", "D 4x  25637.50", "D 3x  27195.00", "D 4x  27238.75", "D 3x  27270.50", "D+W ★  25487.63", "D 3x  27339.25", "W 2x  25444.75", "D 3x  27373.75", "D 5x  25354.50")
-    f_draw_batch(drawnLines, drawnLabels, p2, g2, t2, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+    int n = array.size(allPx)
+    if n > 0
+        // Artan fiyata göre sırala (yakın çizgileri temiz bölge yapmak için)
+        if n >= 2
+            for i = 0 to n - 2
+                int minIdx = i
+                for j = i + 1 to n - 1
+                    if array.get(allPx, j) < array.get(allPx, minIdx)
+                        minIdx := j
+                if minIdx != i
+                    float tmpP = array.get(allPx, i)
+                    int   tmpG = array.get(allPl, i)
+                    string tmpT = array.get(allTg, i)
+                    array.set(allPx, i, array.get(allPx, minIdx))
+                    array.set(allPl, i, array.get(allPl, minIdx))
+                    array.set(allTg, i, array.get(allTg, minIdx))
+                    array.set(allPx, minIdx, tmpP)
+                    array.set(allPl, minIdx, tmpG)
+                    array.set(allTg, minIdx, tmpT)
 
-    array<float>  p3 = array.from(25316.63, 25291.75, 27536.25, 25275.00, 27542.50, 27570.25, 25245.00, 27579.50, 25202.50, 27674.00, 25059.75, 25034.00, 27795.00, 24804.75, 24778.75, 28060.25, 24750.75, 24726.75, 24686.50, 24667.81)
-    array<int>    g3 = array.from(2, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1)
-    array<string> t3 = array.from("W 2x  25316.63", "D 3x  25291.75", "D 3x  27536.25", "D 3x  25275.00", "D 3x  27542.50", "W 2x  27570.25", "D 3x  25245.00", "W 2x  27579.50", "D 3x  25202.50", "D 3x  27674.00", "D 3x  25059.75", "D 4x  25034.00", "D 4x  27795.00", "W 2x  24804.75", "W 2x  24778.75", "W 2x  28060.25", "D 3x  24750.75", "D 4x  24726.75", "D 3x  24686.50", "D 3x  24667.81")
-    f_draw_batch(drawnLines, drawnLabels, p3, g3, t3, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+        int idx = 0
+        while idx < n
+            float zLo = array.get(allPx, idx)
+            float zHi = zLo
+            int   zPl = array.get(allPl, idx)
+            string zTg = array.get(allTg, idx)
+            int   zCnt = 1
 
-    array<float>  p4 = array.from(24646.00, 24641.75, 28237.38, 28261.25, 28279.25, 24476.75, 24444.00, 24435.94, 24409.44, 24342.25, 24308.75, 24263.75, 24231.75, 24221.63, 24120.00, 24108.75, 24043.00, 24026.38, 23986.50, 23956.25)
-    array<int>    g4 = array.from(2, 3, 2, 2, 2, 2, 1, 1, 2, 2, 1, 2, 1, 2, 2, 2, 1, 1, 1, 1)
-    array<string> t4 = array.from("W 2x  24646.00", "D+W ★  24641.75", "W 2x  28237.38", "W 2x  28261.25", "W 2x  28279.25", "W 2x  24476.75", "D 3x  24444.00", "D 3x  24435.94", "W 2x  24409.44", "W 2x  24342.25", "D 3x  24308.75", "W 2x  24263.75", "D 3x  24231.75", "W 2x  24221.63", "W 2x  24120.00", "W 2x  24108.75", "D 3x  24043.00", "D 3x  24026.38", "D 3x  23986.50", "D 3x  23956.25")
-    f_draw_batch(drawnLines, drawnLabels, p4, g4, t4, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+            if i_mergeZones
+                bool merging = true
+                while merging
+                    if idx + 1 < n
+                        float nxt = array.get(allPx, idx + 1)
+                        if (nxt - zHi) / math.max(zLo, 1.0) * 100.0 <= i_zoneGapPct
+                            idx += 1
+                            zHi := nxt
+                            zPl := math.max(zPl, array.get(allPl, idx))
+                            zCnt += 1
+                        else
+                            merging := false
+                    else
+                        merging := false
 
-    array<float>  p5 = array.from(23845.00, 23792.75, 23772.50, 23761.25, 23739.75, 29076.50, 23689.00, 23637.25, 23621.25, 29195.00, 23536.88, 23532.00, 23526.00, 23515.00, 23479.00, 23425.88, 23380.50, 23367.00, 23306.75, 23256.00)
-    array<int>    g5 = array.from(1, 3, 1, 1, 1, 1, 1, 3, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1)
-    array<string> t5 = array.from("D 3x  23845.00", "D+W ★  23792.75", "D 3x  23772.50", "D 3x  23761.25", "D 3x  23739.75", "D 3x  29076.50", "D 3x  23689.00", "D+W ★  23637.25", "D 3x  23621.25", "W 2x  29195.00", "D 3x  23536.88", "D 3x  23532.00", "D 3x  23526.00", "D 3x  23515.00", "W 2x  23479.00", "D 3x  23425.88", "D 3x  23380.50", "D 3x  23367.00", "W 2x  23306.75", "D 3x  23256.00")
-    f_draw_batch(drawnLines, drawnLabels, p5, g5, t5, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiSwing, i_poiFvg, i_pwcVal, pdh, pdl, pwh, pwl, swingHs, swingLs, fvgLo, fvgHi)
+            bool shouldDraw = not i_poiOnly or poiHit != "" or zPl == 3
 
-    array<float>  p6 = array.from(23234.13, 23206.50, 29631.00, 23148.50, 23062.50, 23047.50, 23045.19, 23032.00, 23027.38, 23025.25, 23009.50, 22990.75, 22961.50, 22958.75, 22939.25, 22934.75, 22892.50, 22881.50, 22859.75, 22850.00)
-    array<int>    g6 = array.from(2, 1, 1, 1, 1, 3, 2, 2, 2, 2, 2, 1, 3, 1, 3, 1, 1, 1, 2, 1)
-    array<string> t6 = array.from("W 2x  23234.13", "D 3x  23206.50", "D 3x  29631.00", "D 3x  23148.50", "D 3x  23062.50", "D+W ★  23047.50", "W 2x  23045.19", "W 2x  23032.00", "W 2x  23027.38", "W 2x  23025.25", "W 2x  23009.50", "D 3x  22990.75", "D+W ★  22961.50", "D 3x  22958.75", "D+W ★  22939.25", "D 3x  22934.75", "D 3x  22892.50", "D 3x  22881.50", "W 2x  22859.75", "D 3x  22850.00")
-    f_draw_batch(drawnLines, drawnLabels, p6, g6, t6, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+            if shouldDraw
+                color col = zPl == 3 ? i_colDW : zPl == 2 ? i_colW : i_colD
+                int   lw  = (zPl == 3 or poiHit != "") ? 2 : 1
+                string suffix = poiHit != "" ? "  [" + poiHit + "]" : ""
+                if zCnt >= 2 and zHi > zLo
+                    string zTxt = "BÖLGE (" + str.tostring(zCnt) + ")  " + str.tostring(zLo, "#.00") + "–" + str.tostring(zHi, "#.00") + suffix
+                    f_draw_zone(drawnBoxes, drawnLabels, zLo, zHi, zTxt, col, lw, xEnd, isPill, lblSize)
+                else
+                    f_draw_line(drawnLines, drawnLabels, zLo, zTg + suffix, col, lw, line.style_solid, xEnd, isPill, lblSize)
 
-    array<float>  p7 = array.from(22816.00, 22795.63, 22782.00, 22772.75, 22769.50, 22751.25, 22745.75, 22709.25, 22703.25, 22694.00, 22670.25, 22653.50, 22614.38, 22606.31, 22590.00, 22556.00, 22512.50, 22502.00, 22489.00, 22488.75)
-    array<int>    g7 = array.from(1, 1, 1, 1, 1, 3, 2, 1, 1, 1, 2, 1, 1, 2, 1, 3, 1, 2, 1, 1)
-    array<string> t7 = array.from("D 3x  22816.00", "D 3x  22795.63", "D 3x  22782.00", "D 3x  22772.75", "D 3x  22769.50", "D+W ★  22751.25", "W 2x  22745.75", "D 3x  22709.25", "D 3x  22703.25", "D 3x  22694.00", "W 2x  22670.25", "D 3x  22653.50", "D 3x  22614.38", "W 2x  22606.31", "D 3x  22590.00", "D+W ★  22556.00", "D 3x  22512.50", "W 2x  22502.00", "D 3x  22489.00", "D 3x  22488.75")
-    f_draw_batch(drawnLines, drawnLabels, p7, g7, t7, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
-
-    array<float>  p8 = array.from(22472.75, 22432.50, 22402.75, 22385.00, 22361.25, 22294.25, 30536.00, 22276.00, 22213.75, 22183.13, 30663.75, 22107.00, 22096.00, 22069.38, 30765.00, 22004.75, 21976.50, 21966.00, 21957.50, 21953.75)
-    array<int>    g8 = array.from(1, 1, 1, 1, 2, 1, 3, 1, 1, 1, 1, 2, 2, 1, 1, 3, 1, 1, 1, 1)
-    array<string> t8 = array.from("D 3x  22472.75", "D 3x  22432.50", "D 3x  22402.75", "D 3x  22385.00", "W 2x  22361.25", "D 3x  22294.25", "M 2x  30536.00", "D 4x  22276.00", "D 3x  22213.75", "D 3x  22183.13", "D 3x  30663.75", "W 2x  22107.00", "W 2x  22096.00", "D 3x  22069.38", "D 3x  30765.00", "D+W ★  22004.75", "D 3x  21976.50", "D 3x  21966.00", "D 3x  21957.50", "D 3x  21953.75")
-    f_draw_batch(drawnLines, drawnLabels, p8, g8, t8, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
-
-    array<float>  p9 = array.from(21894.50, 21875.00, 21874.50, 21801.25, 21777.50, 21729.50, 21716.00, 21694.00, 21676.19)
-    array<int>    g9 = array.from(1, 1, 1, 3, 1, 1, 1, 1, 3)
-    array<string> t9 = array.from("D 4x  21894.50", "D 3x  21875.00", "D 3x  21874.50", "D+W ★  21801.25", "D 3x  21777.50", "D 3x  21729.50", "D 3x  21716.00", "D 3x  21694.00", "D+W ★  21676.19")
-    f_draw_batch(drawnLines, drawnLabels, p9, g9, t9, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+            idx += 1
 
     if i_showPWC and i_pwcVal > 0.0
-        f_draw_one(drawnLines, drawnLabels, i_pwcVal, "PWC  " + str.tostring(i_pwcVal, "#.00"), i_colPWC, 1, line.style_dashed, xEnd, isPill, lblSize)
+        f_draw_line(drawnLines, drawnLabels, i_pwcVal, "PWC  " + str.tostring(i_pwcVal, "#.00"), i_colPWC, 1, line.style_dashed, xEnd, isPill, lblSize)
