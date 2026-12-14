@@ -346,14 +346,14 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
           const txt = `PWC${pwcDateTxt} · ${fmtPrice(data.weeklyFramework.pwc.price, data.decimals)}`;
           ctx.font = '700 10.5px "IBM Plex Mono", monospace';
           const bw = ctx.measureText(txt).width + 12;
-          drawRoundedRect(ctx, 68, y - 9, bw, 18, 4);
+          drawRoundedRect(ctx, 98, y - 9, bw, 18, 4);
           ctx.fillStyle = '#fffbeb';
           ctx.fill();
           ctx.strokeStyle = '#f59e0b';
           ctx.lineWidth = 1;
           ctx.stroke();
           ctx.fillStyle = '#b45309';
-          ctx.fillText(txt, 74, y + 0.5);
+          ctx.fillText(txt, 104, y + 0.5);
         }
       }
 
@@ -383,7 +383,7 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
             const txt = `${lv.shortLabel} · ${fmtPrice(lv.price, data.decimals)}`;
             ctx.font = `${isPrimary ? 700 : 600} 10px "IBM Plex Mono", monospace`;
             const bw = ctx.measureText(txt).width + 12;
-            const bx = 68;
+            const bx = 98;
             drawRoundedRect(ctx, bx, y - 8.5, bw, 17, 4);
             ctx.fillStyle = isPrimary ? '#f5f3ff' : 'rgba(255,255,255,0.92)';
             ctx.fill();
