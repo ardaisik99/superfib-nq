@@ -48,17 +48,16 @@ export default async function handler(req, res) {
           now,
         });
 
+        // Always ship TT Modu levels as primary pool (unless explicitly Classic) so toggling
+        // "Ağırlık Modu" OFF in TradingView always switches cleanly to authentic TT Modu!
+        const baseMode = mode === 'classic' ? 'classic' : 'tt';
         const rawLevels =
-          mode === 'tt'
-            ? payload.ttMode.levels
-            : mode === 'weighted'
-            ? payload.weighted.zones
-            : payload.classic.levels;
+          baseMode === 'tt' ? payload.ttMode.levels : payload.classic.levels;
 
         const ref = payload.quote.currentPrice;
         // Prioritize HTF pools (Confluence ★, Monthly, Weekly) so Daily 3x+ never crowds them out
         let selectedLevels;
-        if (mode === 'tt') {
+        if (baseMode === 'tt') {
           const htf = rawLevels
             .filter((lv) => lv.ttPool !== 'D')
             .sort((a, b) => Math.abs(a.price - ref) - Math.abs(b.price - ref))
@@ -83,6 +82,21 @@ export default async function handler(req, res) {
           rank: lv.rank,
         }));
 
+        // Also include Weighted SuperFib wide zones (exact website `Yakın Top 12` priority + up to 24 zones)
+        const allWeighted = payload.weighted?.zones || [];
+        const nearBandPct = inst.type === 'STOCK' || inst.type === 'ETF' ? 7.0 : 4.5;
+        const nearW = allWeighted.filter((z) => Math.abs(z.distPct) <= nearBandPct);
+        const nearWIds = new Set(nearW.map((z) => z.id));
+        const restW = allWeighted.filter((z) => !nearWIds.has(z.id));
+        const orderedWeighted = [...nearW, ...restW].slice(0, 24).map((z) => ({
+          price: z.price,
+          zoneLow: z.zoneLow,
+          zoneHigh: z.zoneHigh,
+          score: z.score,
+          rank: z.rank,
+          dominantTf: z.dominantTf,
+        }));
+
         return {
           symbol: inst.symbol,
           shortName: inst.shortName,
@@ -92,6 +106,7 @@ export default async function handler(req, res) {
           emPoints: payload.weeklyFramework.em?.emPoints ?? null,
           asOfDate: payload.dataStatus.endDate,
           levels: compactLevels,
+          weightedZones: orderedWeighted,
         };
       })
     );

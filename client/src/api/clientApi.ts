@@ -343,6 +343,15 @@ export async function apiBacktest(args: {
   } as unknown as BacktestResponse;
 }
 
+export interface PineWeightedZoneInput {
+  price: number;
+  zoneLow: number;
+  zoneHigh: number;
+  score: number;
+  rank: number;
+  dominantTf: 'M' | 'W' | 'D';
+}
+
 export interface PineAllInstrumentBundle {
   symbol: string;
   shortName: string;
@@ -358,6 +367,7 @@ export interface PineAllInstrumentBundle {
     repeatCount?: number;
     rank: number;
   }>;
+  weightedZones?: PineWeightedZoneInput[];
 }
 
 export interface PineAllResponse {
