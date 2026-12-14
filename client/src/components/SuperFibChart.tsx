@@ -192,6 +192,7 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
       levels: chartLevels,
       currentPrice,
       pwcPrice: weeklyFramework.pwc?.price ?? null,
+      emPoints: weeklyFramework.em?.emPoints ?? null,
       decimals,
       asOfDate,
     });

@@ -7,6 +7,7 @@ export interface PineExportOptions {
   levels: SuperFibLevel[];
   currentPrice: number;
   pwcPrice: number | null;
+  emPoints?: number | null;
   decimals: number;
   asOfDate: string;
 }
@@ -31,6 +32,7 @@ export function generateTradingViewPineScript({
   levels,
   currentPrice,
   pwcPrice,
+  emPoints = null,
   decimals,
   asOfDate,
 }: PineExportOptions): string {
@@ -87,6 +89,8 @@ export function generateTradingViewPineScript({
 
   const pwcDefault =
     pwcPrice !== null && Number.isFinite(pwcPrice) ? pwcPrice.toFixed(safeDecimals) : '0.0';
+  const emDefault =
+    emPoints !== null && Number.isFinite(emPoints) && emPoints > 0 ? emPoints.toFixed(2) : '0.0';
   const modeLabel = mode === 'tt' ? 'TT Modu' : mode === 'weighted' ? 'Ağırlıklı' : 'Klasik';
   const lblGroup3 =
     mode === 'tt'
@@ -122,6 +126,7 @@ float  i_maxZonePct = input.float(0.25, "Maksimum Kutu Genişliği (%)", minval=
 bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca PDH/PDL, PWH/PWL, PWC, alınmamış Swing H/L veya açık FVG ile çakışan SuperFib çizgi/bölgelerini gösterir.")
 float  i_poiTolPct  = input.float(0.10, "POI Çakışma Toleransı (%)", minval=0.02, maxval=0.50, step=0.02, group=GRP_FILT, tooltip="Bir SuperFib çizgisi/bölgesi POI'ye bu mesafe içindeyse çakışma etiketi alır. NQ'da %0.10 ≈ 26 puan.")
 bool   i_poiPDHL    = input.bool(true,  "POI: PDH / PDL & PWH / PWL", group=GRP_FILT)
+bool   i_poiEM      = input.bool(true,  "POI: Haftalık EM Çakışması (±0.5 / ±1 / ±1.5 / ±2)", group=GRP_FILT, tooltip="Grafiğe EM çizgisi çizmez; sadece EM seviyelerine denk gelen SuperFib'leri [EM TOP / +0.5 EM / EM BOT] diye işaretler.")
 bool   i_poiSwing   = input.bool(true,  "POI: Alınmamış (Unswept) Swing H/L", group=GRP_FILT)
 bool   i_fvg15m     = input.bool(true,  "POI: 15dk FVG (min %0.06)", group=GRP_FILT, tooltip="1dk/5dk küçük FVG gürültüleri alınmaz; en düşük 15dk ve üzeri anlamlı FVG'ler izlenir.")
 bool   i_fvg1h      = input.bool(true,  "POI: 1S FVG (min %0.08)", group=GRP_FILT)
@@ -135,6 +140,7 @@ bool   i_showW     = input.bool(true,  "${lblGroup2}", group=GRP_POOL)
 bool   i_showD     = input.bool(${mode === 'tt' ? 'false' : 'true'}, "${lblGroup1}", group=GRP_POOL)
 bool   i_showPWC   = input.bool(true,  "PWC Göster (Site / em-week.vercel.app)", group=GRP_POOL)
 float  i_pwcVal    = input.float(${pwcDefault}, "PWC Değeri (0 = Kapalı)", minval=0.0, step=0.01, group=GRP_POOL)
+float  i_emPts     = input.float(${emDefault}, "Haftalık EM Puanı (Sadece POI · Çizgi Çizmez)", minval=0.0, step=0.01, group=GRP_POOL)
 float  i_bandPct   = input.float(5.0,  "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5, group=GRP_POOL)
 
 string GRP_STYLE = "3. Görünüm"
@@ -300,7 +306,7 @@ f_fvg_overlaps(array<float> fLo, array<float> fHi, float loT, float hiT) =>
                 break
     res
 
-f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, bool u15, bool u1h, bool u4h, bool u1d, float pwcVal, float vPdh, float vPdl, float vPwh, float vPwl, array<float> sHs, array<float> sLs, array<float> lo15, array<float> hi15, array<float> lo60, array<float> hi60, array<float> lo240, array<float> hi240, array<float> loD, array<float> hiD) =>
+f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useEM, bool useSwing, bool u15, bool u1h, bool u4h, bool u1d, float pwcVal, float emPts, float vPdh, float vPdl, float vPwh, float vPwl, array<float> sHs, array<float> sLs, array<float> lo15, array<float> hi15, array<float> lo60, array<float> hi60, array<float> lo240, array<float> hi240, array<float> loD, array<float> hiD) =>
     float mid = (zLo + zHi) * 0.5
     float tol = mid * tolPct / 100.0
     float loT = zLo - tol
@@ -308,6 +314,26 @@ f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useSwing, boo
     string hit = ""
     if pwcVal > 0.0 and pwcVal >= loT and pwcVal <= hiT
         hit := "PWC"
+    if useEM and pwcVal > 0.0 and emPts > 0.0
+        string emTag = ""
+        if pwcVal + emPts * 1.0 >= loT and pwcVal + emPts * 1.0 <= hiT
+            emTag := "EM TOP"
+        else if pwcVal - emPts * 1.0 >= loT and pwcVal - emPts * 1.0 <= hiT
+            emTag := "EM BOT"
+        else if pwcVal + emPts * 0.5 >= loT and pwcVal + emPts * 0.5 <= hiT
+            emTag := "+0.5 EM"
+        else if pwcVal - emPts * 0.5 >= loT and pwcVal - emPts * 0.5 <= hiT
+            emTag := "-0.5 EM"
+        else if pwcVal + emPts * 1.5 >= loT and pwcVal + emPts * 1.5 <= hiT
+            emTag := "+1.5 EM"
+        else if pwcVal - emPts * 1.5 >= loT and pwcVal - emPts * 1.5 <= hiT
+            emTag := "-1.5 EM"
+        else if pwcVal + emPts * 2.0 >= loT and pwcVal + emPts * 2.0 <= hiT
+            emTag := "+2.0 EM"
+        else if pwcVal - emPts * 2.0 >= loT and pwcVal - emPts * 2.0 <= hiT
+            emTag := "-2.0 EM"
+        if emTag != ""
+            hit := hit == "" ? emTag : hit + "+" + emTag
     if usePDHL
         if not na(vPdh) and vPdh >= loT and vPdh <= hiT
             hit := hit == "" ? "PDH" : hit + "+PDH"
@@ -433,7 +459,7 @@ ${batchBlocks.join('\n')}
                     else
                         merging := false
 
-            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, i_pwcVal, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
+            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, i_pwcVal, i_emPts, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
             bool shouldDraw = not i_poiOnly or poiHit != "" or zPl == 3
 
             if shouldDraw
