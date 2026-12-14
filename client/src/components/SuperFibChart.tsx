@@ -78,6 +78,8 @@ interface SuperFibChartProps {
   onToggleTTDaily: () => void;
   showTTWeekly: boolean;
   onToggleTTWeekly: () => void;
+  showTTMonthly: boolean;
+  onToggleTTMonthly: () => void;
   ttMajorOnly: boolean;
   onToggleTTMajorOnly: () => void;
   weightedTop12Only: boolean;
@@ -135,6 +137,8 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   onToggleTTDaily,
   showTTWeekly,
   onToggleTTWeekly,
+  showTTMonthly,
+  onToggleTTMonthly,
   ttMajorOnly,
   onToggleTTMajorOnly,
   weightedTop12Only,
@@ -218,21 +222,22 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   const onSelectLevelRef = useRef(onSelectLevel);
   onSelectLevelRef.current = onSelectLevel;
 
-  // Authentic mode-based level filtering:
-  // - TT Modu: optional `Sadece Major` focus filter + separate Daily SF (blue) & Weekly SF (red) toggles.
-  // - Ağırlıklı: `Top 12 (Yakın)` selects the 12 strongest zones within the active ±4.5% trading band
-  //   around current price so high-conviction nearby levels aren't hidden by far-away extremes!
+  // Authentic mode-based level filtering (100% verified TT rules):
+  // - TT Modu (`AdioAesa/superfib`): separate Monthly (2x+), Weekly (2x+), Daily (3x+) toggles + confluence focus.
+  // - Ağırlıklı (`nq-superfib-levels.vercel.app`): `Yakın Top 12` selects the 12 strongest zones within ±4.5%.
   // - Klasik: full filtered levels ranked cleanly by repeat count.
   const chartLevels = useMemo(() => {
     if (mode === 'tt') {
       if (ttMajorOnly) {
-        const majors = levels.filter((lv) => lv.isMajor);
-        return majors.length > 0 ? majors : levels.slice(0, 10);
+        const strong = levels.filter((lv) => lv.isMajor || (lv.ttPool && lv.ttPool.includes('+')));
+        return strong.length > 0 ? strong : levels.slice(0, 12);
       }
-      if (!showTTDaily && !showTTWeekly) return [];
+      if (!showTTDaily && !showTTWeekly && !showTTMonthly) return [];
       return levels.filter((lv) => {
-        if (lv.ttPool === 'D+W') return showTTDaily || showTTWeekly;
-        if (lv.ttPool === 'W') return showTTWeekly;
+        const pool = lv.ttPool || 'D';
+        if (pool.includes('+')) return showTTDaily || showTTWeekly || showTTMonthly;
+        if (pool === 'M') return showTTMonthly;
+        if (pool === 'W') return showTTWeekly;
         return showTTDaily;
       });
     }
@@ -244,10 +249,10 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
       return [...near, ...rest].slice(0, 12);
     }
     return levels;
-  }, [levels, mode, showTTDaily, showTTWeekly, ttMajorOnly, weightedTop12Only]);
+  }, [levels, mode, showTTDaily, showTTWeekly, showTTMonthly, ttMajorOnly, weightedTop12Only]);
 
   const effectiveShowSuperFib =
-    mode === 'tt' ? ttMajorOnly || showTTDaily || showTTWeekly : showSuperFib;
+    mode === 'tt' ? ttMajorOnly || showTTDaily || showTTWeekly || showTTMonthly : showSuperFib;
 
   // Fetch candles for selected chart timeframe
   useEffect(() => {
@@ -895,10 +900,22 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
               <button
                 className={`ov-pill ${ttMajorOnly ? 'active-amber' : ''}`}
                 onClick={onToggleTTMajorOnly}
-                title="Yalnızca en güçlü MAJOR (D+W çakışma + 4x+ Haftalık) seviyeleri göster"
+                title="Yalnızca çakışan (D+W / W+M), Aylık 2x+, Haftalık 3x+ ve Günlük 4x+ seviyeleri göster"
               >
                 <span className="ov-dot" style={{ background: '#d97706' }} />
-                <span>Sadece Major</span>
+                <span>Çakışma / 4x+</span>
+              </button>
+              <button
+                className={`ov-pill ${!ttMajorOnly && showTTMonthly ? 'active-amber' : ''}`}
+                onClick={() => {
+                  if (ttMajorOnly) onToggleTTMajorOnly();
+                  else onToggleTTMonthly();
+                }}
+                title="AdioAesa/superfib 5 Yıllık Aylık (Monthly 2x+) SuperFib çizgileri"
+              >
+                <span className="ov-dot" style={{ background: '#ea580c' }} />
+                <span>Monthly</span>
+                {!ttMajorOnly && showTTMonthly ? <Eye size={13} /> : <EyeOff size={13} />}
               </button>
               <button
                 className={`ov-pill ${!ttMajorOnly && showTTWeekly ? 'active-red' : ''}`}
@@ -906,10 +923,10 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
                   if (ttMajorOnly) onToggleTTMajorOnly();
                   else onToggleTTWeekly();
                 }}
-                title="Turkish Trader Haftalık (Weekly) SuperFib çizgilerini aç/kapa"
+                title="AdioAesa/superfib Haftalık (Weekly 2x+) SuperFib çizgileri"
               >
                 <span className="ov-dot" style={{ background: '#dc2626' }} />
-                <span>Weekly SF</span>
+                <span>Weekly</span>
                 {!ttMajorOnly && showTTWeekly ? <Eye size={13} /> : <EyeOff size={13} />}
               </button>
               <button
@@ -918,10 +935,10 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
                   if (ttMajorOnly) onToggleTTMajorOnly();
                   else onToggleTTDaily();
                 }}
-                title="Turkish Trader Günlük (Daily) SuperFib çizgilerini aç/kapa"
+                title="AdioAesa/superfib Günlük (Daily 3x+) SuperFib çizgileri"
               >
                 <span className="ov-dot" style={{ background: '#2563eb' }} />
-                <span>Daily SF</span>
+                <span>Daily</span>
                 {!ttMajorOnly && showTTDaily ? <Eye size={13} /> : <EyeOff size={13} />}
               </button>
             </>

@@ -15,7 +15,12 @@ import {
 } from '../server/engine/bars.js';
 import { computeClassicSuperFib, getAutoMinRepeat } from '../server/engine/classic.js';
 import { computeWeightedSuperFib, meanAndStd } from '../server/engine/weighted.js';
-import { computeTTDailyBias, computeTTVideoMode, resolveTTMatchStep } from '../server/engine/ttMode.js';
+import {
+  computeTTDailyBias,
+  computeTTVideoMode,
+  ADIO_AESA_RATIOS,
+  projectAdioAesaBar,
+} from '../server/engine/ttMode.js';
 import { computeWeeklyFramework } from '../server/engine/weeklyLevels.js';
 import { parseOptionChartsHtml, matchOptionExpForFriday } from '../server/engine/optionsEm.js';
 import { parseEmWeekHtml, matchEmWeekForFriday } from '../server/engine/emWeekPure.js';
@@ -436,10 +441,11 @@ test('10. TT Video Mode: 3-day High/Low Daily Bias state machine & separate Dail
   assert.equal(resBull.bias, 'BULLISH');
 
   // Separate Daily and Weekly pools + pinpoint D+W confluence at 20400.00
+  // Note: AdioAesa/superfib uses High, Low, 0.50, -6..-0.25, +1..+6 (excludes +0.25 & +0.75)
   const dailyPoolBars = [
     { id: '2025-01-02', date: '2025-01-02', open: 20050, high: 20200, low: 20000, close: 20150, timeframe: 'D' }, // +1.00 = 20400
     { id: '2025-01-03', date: '2025-01-03', open: 20210, high: 20300, low: 20200, close: 20290, timeframe: 'D' }, // +1.00 = 20400
-    { id: '2025-01-06', date: '2025-01-06', open: 20200, high: 20350, low: 20150, close: 20300, timeframe: 'D' }, // +0.25 = 20400
+    { id: '2025-01-06', date: '2025-01-06', open: 20250, high: 20400, low: 20200, close: 20350, timeframe: 'D' }, // High  = 20400
   ];
   const weeklyPoolBars = [
     { id: '2025-W01', date: '2025-01-03', open: 19900, high: 20200, low: 20000, close: 20150, timeframe: 'W' }, // +1.00 = 20400
@@ -558,9 +564,18 @@ test('12. CME Sunday 18:00 ET futures bar maps to Monday (new week), stays unclo
   assert.equal(wf.nwog.prevClose, 26322.5);
   assert.equal(wf.nwog.openPrice, 26472);
 
-  // 4) TT Modu scale-consistent precision step verification
-  assert.equal(resolveTTMatchStep(26322.5, 'scale').matchStep, 1.0);
-  assert.equal(resolveTTMatchStep(7068.75, 'scale').matchStep, 0.25);
-  assert.equal(resolveTTMatchStep(127.53, 'scale').matchStep, 0.01);
-  assert.equal(resolveTTMatchStep(26322.5, 'exact').matchStep, 0.01);
+  // 4) Exact AdioAesa/superfib ratio set verification (46 fib ratios: -6..-0.25, 0.50, +1..+6, excluding +0.25/+0.75 + High/Low)
+  assert.equal(ADIO_AESA_RATIOS.length, 46);
+  assert.equal(ADIO_AESA_RATIOS.includes(0.25), false);
+  assert.equal(ADIO_AESA_RATIOS.includes(0.75), false);
+  assert.equal(ADIO_AESA_RATIOS.includes(0.5), true);
+  assert.equal(ADIO_AESA_RATIOS.includes(-0.25), true);
+  assert.equal(ADIO_AESA_RATIOS.includes(1.0), true);
+  const sampleAdio = projectAdioAesaBar({ id: 't1', date: '2026-01-02', high: 20200, low: 20000 });
+  assert.equal(sampleAdio.length, 48); // High + Low + 46 ratios
+  assert.ok(sampleAdio.some((p) => p.direction === 'high' && p.rawPrice === 20200));
+  assert.ok(sampleAdio.some((p) => p.direction === 'low' && p.rawPrice === 20000));
+  assert.ok(sampleAdio.some((p) => p.direction === 'midpoint' && p.rawPrice === 20100));
+  assert.ok(sampleAdio.some((p) => p.direction === 'upper' && p.k === 1 && p.rawPrice === 20400));
+  assert.ok(sampleAdio.some((p) => p.direction === 'lower' && p.k === -0.25 && p.rawPrice === 19950));
 });

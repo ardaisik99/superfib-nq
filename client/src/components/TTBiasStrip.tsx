@@ -15,8 +15,6 @@ interface TTBiasStripProps {
   decimals: number;
   ttWindow: 'tt_video' | 'date_range';
   onChangeTTWindow: (w: 'tt_video' | 'date_range') => void;
-  ttPrecision: 'scale' | 'exact';
-  onChangeTTPrecision: (p: 'scale' | 'exact') => void;
   onSelectLevel: (lv: SuperFibLevel) => void;
   onOpenCorrelation: () => void;
 }
@@ -26,13 +24,14 @@ export const TTBiasStrip: React.FC<TTBiasStripProps> = ({
   decimals,
   ttWindow,
   onChangeTTWindow,
-  ttPrecision,
-  onChangeTTPrecision,
   onSelectLevel,
   onOpenCorrelation,
 }) => {
   const { dailyBias, counts } = ttMode;
-  const topDW = ttMode.levels.find((l) => l.isMajor) || ttMode.levels.find((l) => l.ttPool === 'D+W') || null;
+  const topConf =
+    ttMode.levels.find((l) => l.ttPool && l.ttPool.includes('+')) ||
+    ttMode.levels.find((l) => l.isMajor) ||
+    null;
 
   const biasColor =
     dailyBias.tone === 'bullish'
@@ -127,62 +126,47 @@ export const TTBiasStrip: React.FC<TTBiasStripProps> = ({
         </div>
       </div>
 
-      {/* 2. Verified TT Separate Pools (Daily + Weekly + Major) & Window / Precision Switch */}
+      {/* 2. Verified Original AdioAesa/superfib Separate Pools (Daily + Weekly + Monthly, exact 0.01) */}
       <div className="tt-strip-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink)' }}>
-            TT Ayrı Havuzlar
+            TT Orijinal Kod (0,01 Birebir)
           </span>
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-            <div className="tt-win-seg">
-              <button
-                className={`tt-win-btn ${ttPrecision === 'scale' ? 'active' : ''}`}
-                onClick={() => onChangeTTPrecision('scale')}
-                title="NQ için tam puan (1p), ES/SPX için 0,25p, hisseler için orijinal 0,01 Excel eşleşmesi"
-              >
-                Ölçekli
-              </button>
-              <button
-                className={`tt-win-btn ${ttPrecision === 'exact' ? 'active' : ''}`}
-                onClick={() => onChangeTTPrecision('exact')}
-                title="Tüm enstrümanlarda katı 0,01 milimetrik Excel eşleşmesi"
-              >
-                0,01 Ham
-              </button>
-            </div>
-            <div className="tt-win-seg">
-              <button
-                className={`tt-win-btn ${ttWindow === 'tt_video' ? 'active' : ''}`}
-                onClick={() => onChangeTTWindow('tt_video')}
-                title="TT canlı trade videolarındaki pencere: ~5 Ay Günlük + 2 Yıl Haftalık"
-              >
-                5A G · 2Y H
-              </button>
-              <button
-                className={`tt-win-btn ${ttWindow === 'date_range' ? 'active' : ''}`}
-                onClick={() => onChangeTTWindow('date_range')}
-                title="Seçili başlangıç tarihinden itibaren tüm aralık"
-              >
-                Tüm Aralık
-              </button>
-            </div>
+          <div className="tt-win-seg">
+            <button
+              className={`tt-win-btn ${ttWindow === 'date_range' ? 'active' : ''}`}
+              onClick={() => onChangeTTWindow('date_range')}
+              title="Seçili aralık (varsayılan 2024+): Günlük 3x+, Haftalık 2x+, Aylık 5Y 2x+"
+            >
+              2024+ (Önerilen)
+            </button>
+            <button
+              className={`tt-win-btn ${ttWindow === 'tt_video' ? 'active' : ''}`}
+              onClick={() => onChangeTTWindow('tt_video')}
+              title="Kısa pencere: Son ~5 Ay Günlük + 2 Yıl Haftalık + 5 Yıl Aylık"
+            >
+              5A G · 2Y H
+            </button>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
           <span
             className="badge"
             style={{
               background: '#fffbeb',
               borderColor: '#fcd34d',
               color: '#b45309',
-              cursor: topDW ? 'pointer' : 'default',
+              cursor: topConf ? 'pointer' : 'default',
             }}
-            onClick={() => topDW && onSelectLevel(topDW)}
-            title="D+W Çakışması ve 4x+ Haftalık MAJOR kaleleri"
+            onClick={() => topConf && onSelectLevel(topConf)}
+            title="Birden fazla zaman diliminin aynı fiyatta çakıştığı SuperFib seviyeleri"
           >
-            <Star size={11} /> MAJOR: <strong>{counts.major ?? counts.confluenceDW}</strong>
-            {topDW && <span className="mono"> · {fmtPrice(topDW.price, decimals)}</span>}
+            <Star size={11} /> Çakışma: <strong>{counts.confluenceDW}</strong>
+            {topConf && <span className="mono"> · {fmtPrice(topConf.price, decimals)}</span>}
+          </span>
+          <span className="badge" style={{ background: '#fff7ed', borderColor: '#fed7aa', color: '#c2410c' }}>
+            Monthly {ttMode.effectiveMonthlyMin || 2}x+: <strong>{counts.monthly ?? 0}</strong>
           </span>
           <span className="badge" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#dc2626' }}>
             Weekly {ttMode.effectiveWeeklyMin}x+: <strong>{counts.weekly}</strong>
@@ -193,9 +177,8 @@ export const TTBiasStrip: React.FC<TTBiasStripProps> = ({
         </div>
 
         <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6 }}>
-          {ttMode.precisionUsed?.label || 'Milimetrik (0,01)'} ·{' '}
-          <strong className="mono">{fmtDateTRShort(ttMode.effectiveRange.startDate)} – {fmtDateTRShort(ttMode.effectiveRange.endDate)}</strong> ({ttMode.barsUsed.D}g / {ttMode.barsUsed.W}h)
-          {ttMode.autoRelaxedDaily && ' · 2x+ dahil'}
+          Kaynak: <strong>AdioAesa/superfib</strong> (0,01 · 45 katsayı + H/L) ·{' '}
+          <strong className="mono">{fmtDateTRShort(ttMode.effectiveRange.startDate)} – {fmtDateTRShort(ttMode.effectiveRange.endDate)}</strong> ({ttMode.barsUsed.D}g / {ttMode.barsUsed.W}h / {ttMode.barsUsed.M ?? 0}a)
           {ttMode.autoEscalatedDaily && ` · Gürültü koruması: ${ttMode.effectiveDailyMin}x+`}
         </div>
       </div>

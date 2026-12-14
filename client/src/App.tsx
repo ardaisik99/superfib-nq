@@ -83,8 +83,7 @@ const DEFAULT_PARAMS: AnalyzeParams = {
   selectedWeekKey: '',
   emFormula: 'straddle_calibrated',
   manualEmPoints: '',
-  ttWindow: 'tt_video',
-  ttPrecision: 'scale',
+  ttWindow: 'date_range',
 };
 
 export function App() {
@@ -103,6 +102,7 @@ export function App() {
   const [showSuperFib, setShowSuperFib] = useState<boolean>(true);
   const [showTTDaily, setShowTTDaily] = useState<boolean>(false);
   const [showTTWeekly, setShowTTWeekly] = useState<boolean>(true);
+  const [showTTMonthly, setShowTTMonthly] = useState<boolean>(true);
   const [ttMajorOnly, setTtMajorOnly] = useState<boolean>(false);
   const [weightedTop12Only, setWeightedTop12Only] = useState<boolean>(true);
   const [showEM, setShowEM] = useState<boolean>(true);
@@ -480,13 +480,16 @@ export function App() {
             {mode === 'tt' ? (
               <>
                 <span className="legend-item">
-                  <span className="tf-dot" style={{ background: '#d97706' }} /> D+W ★ Çakışma
+                  <span className="tf-dot" style={{ background: '#d97706' }} /> Çakışma ★
                 </span>
                 <span className="legend-item">
-                  <span className="tf-dot" style={{ background: '#dc2626' }} /> Weekly SF
+                  <span className="tf-dot" style={{ background: '#ea580c' }} /> Monthly 2x+
                 </span>
                 <span className="legend-item">
-                  <span className="tf-dot" style={{ background: '#2563eb' }} /> Daily SF
+                  <span className="tf-dot" style={{ background: '#dc2626' }} /> Weekly 2x+
+                </span>
+                <span className="legend-item">
+                  <span className="tf-dot" style={{ background: '#2563eb' }} /> Daily 3x+
                 </span>
               </>
             ) : (
@@ -542,8 +545,6 @@ export function App() {
                     decimals={decimals}
                     ttWindow={params.ttWindow}
                     onChangeTTWindow={(w) => updateParam('ttWindow', w)}
-                    ttPrecision={params.ttPrecision}
-                    onChangeTTPrecision={(p) => updateParam('ttPrecision', p)}
                     onSelectLevel={(lv) => setInspectedLevel(lv)}
                     onOpenCorrelation={() => setActiveTab('correlation')}
                   />
@@ -575,6 +576,8 @@ export function App() {
                       onToggleTTDaily={() => setShowTTDaily((v) => !v)}
                       showTTWeekly={showTTWeekly}
                       onToggleTTWeekly={() => setShowTTWeekly((v) => !v)}
+                      showTTMonthly={showTTMonthly}
+                      onToggleTTMonthly={() => setShowTTMonthly((v) => !v)}
                       ttMajorOnly={ttMajorOnly}
                       onToggleTTMajorOnly={() => setTtMajorOnly((v) => !v)}
                       weightedTop12Only={weightedTop12Only}

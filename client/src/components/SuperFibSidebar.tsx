@@ -19,7 +19,7 @@ interface SuperFibSidebarProps {
 }
 
 type WeightedQuickFilter = 'ALL' | 'TOP12' | 'M' | 'W' | 'DWM';
-type TTQuickFilter = 'ALL' | 'MAJOR' | 'W' | 'D';
+type TTQuickFilter = 'ALL' | 'CONF' | 'W' | 'D';
 
 export const SuperFibSidebar: React.FC<SuperFibSidebarProps> = ({
   mode,
@@ -41,9 +41,15 @@ export const SuperFibSidebar: React.FC<SuperFibSidebarProps> = ({
 
   const filteredPool = useMemo(() => {
     if (mode === 'tt') {
-      if (ttFilter === 'MAJOR') return levels.filter((l) => l.isMajor || l.ttPool === 'D+W');
-      if (ttFilter === 'W') return levels.filter((l) => l.ttPool === 'W' || l.ttPool === 'D+W');
-      if (ttFilter === 'D') return levels.filter((l) => l.ttPool === 'D' || l.ttPool === 'D+W');
+      if (ttFilter === 'CONF') {
+        return levels.filter((l) => (l.ttPool && l.ttPool.includes('+')) || l.ttPool === 'M' || l.isMajor);
+      }
+      if (ttFilter === 'W') {
+        return levels.filter((l) => l.ttPool === 'W' || l.ttPool === 'M' || (l.ttPool && l.ttPool.includes('W')));
+      }
+      if (ttFilter === 'D') {
+        return levels.filter((l) => l.ttPool === 'D' || (l.ttPool && l.ttPool.includes('D')));
+      }
       return levels;
     }
     if (mode === 'classic') return levels;
@@ -108,8 +114,10 @@ export const SuperFibSidebar: React.FC<SuperFibSidebarProps> = ({
     const isStrong = highlightedIds.has(lv.id);
     const dotCol =
       mode === 'tt'
-        ? lv.ttPool === 'D+W'
+        ? lv.ttPool?.includes('+')
           ? '#d97706'
+          : lv.ttPool === 'M'
+          ? '#ea580c'
           : lv.ttPool === 'W'
           ? '#dc2626'
           : '#2563eb'
@@ -141,26 +149,33 @@ export const SuperFibSidebar: React.FC<SuperFibSidebarProps> = ({
         </td>
         <td style={{ textAlign: 'center' }}>
           {mode === 'tt' ? (
-            lv.ttPool === 'D+W' ? (
+            lv.ttPool?.includes('+') ? (
               <span
                 className="sf-pill-mini"
                 style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fcd34d' }}
               >
-                MAJOR ★
+                {lv.ttPool} ★
+              </span>
+            ) : lv.ttPool === 'M' ? (
+              <span
+                className="sf-pill-mini"
+                style={{ background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa' }}
+              >
+                M {lv.repeatCount}x
               </span>
             ) : lv.ttPool === 'W' ? (
               <span
                 className="sf-pill-mini"
                 style={{
-                  background: lv.isMajor ? '#dc2626' : '#fef2f2',
-                  color: lv.isMajor ? '#ffffff' : '#dc2626',
+                  background: (lv.repeatCount || 2) >= 3 ? '#dc2626' : '#fef2f2',
+                  color: (lv.repeatCount || 2) >= 3 ? '#ffffff' : '#dc2626',
                 }}
               >
-                {lv.isMajor ? `MAJOR W ${lv.repeatCount}x` : `W ${lv.repeatCount}x`}
+                W {lv.repeatCount}x
               </span>
             ) : (
-              <span className={`sf-pill-mini ${lv.isMajor || (lv.repeatCount || 0) >= 4 ? 'strong' : ''}`}>
-                {lv.isMajor ? `MAJOR D ${lv.repeatCount}x` : `D ${lv.repeatCount}x`}
+              <span className={`sf-pill-mini ${(lv.repeatCount || 0) >= 4 ? 'strong' : ''}`}>
+                D {lv.repeatCount}x
               </span>
             )
           ) : mode === 'classic' ? (
@@ -212,7 +227,7 @@ export const SuperFibSidebar: React.FC<SuperFibSidebarProps> = ({
           {(
             [
               { id: 'ALL', label: 'Tümü' },
-              { id: 'MAJOR', label: 'MAJOR ★' },
+              { id: 'CONF', label: 'Çakışma / 4x+' },
               { id: 'W', label: 'Weekly' },
               { id: 'D', label: 'Daily' },
             ] as Array<{ id: TTQuickFilter; label: string }>

@@ -445,24 +445,31 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
           let leftTxt = `${lv.repeatCount}x`;
 
           if (isTT) {
-            if (lv.ttPool === 'D+W') {
+            const pool = lv.ttPool || 'D';
+            if (pool.includes('+')) {
               lineCol = '#d97706';
               pillFill = '#b45309';
               rightPillBg = '#fffbeb';
               rightPillText = '#b45309';
-              leftTxt = `MAJOR ★`;
-            } else if (lv.ttPool === 'W') {
+              leftTxt = `${pool} ★`;
+            } else if (pool === 'M') {
+              lineCol = '#ea580c';
+              pillFill = '#c2410c';
+              rightPillBg = '#fff7ed';
+              rightPillText = '#c2410c';
+              leftTxt = `M ${lv.repeatCount}x`;
+            } else if (pool === 'W') {
               lineCol = '#dc2626';
-              pillFill = lv.isMajor ? '#991b1b' : '#dc2626';
+              pillFill = (lv.repeatCount || 2) >= 3 ? '#991b1b' : '#dc2626';
               rightPillBg = '#fef2f2';
               rightPillText = '#b91c1c';
-              leftTxt = lv.isMajor ? `MAJOR W ${lv.repeatCount}x` : `W ${lv.repeatCount}x`;
+              leftTxt = `W ${lv.repeatCount}x`;
             } else {
               lineCol = '#2563eb';
-              pillFill = '#1d4ed8';
+              pillFill = (lv.repeatCount || 3) >= 4 ? '#1e40af' : '#2563eb';
               rightPillBg = '#eff6ff';
               rightPillText = '#1d4ed8';
-              leftTxt = lv.isMajor ? `MAJOR D ${lv.repeatCount}x` : `D ${lv.repeatCount}x`;
+              leftTxt = `D ${lv.repeatCount}x`;
             }
           } else if (!isClassic) {
             lineCol = TF_COLORS[lv.dominantTf];
@@ -473,27 +480,34 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
           }
 
           // Crisp horizontal line spanning full chart pane
+          const isTTConfluence = isTT && Boolean(lv.ttPool?.includes('+'));
           ctx.beginPath();
           ctx.strokeStyle = lineCol;
           ctx.lineWidth = isHot
             ? 2.4
-            : isTT && lv.isMajor
+            : isTTConfluence
             ? 2.0
+            : isTT && lv.ttPool === 'M'
+            ? 1.75
             : isTT && lv.ttPool === 'W'
-            ? 1.4
+            ? (lv.repeatCount || 2) >= 3
+              ? 1.7
+              : 1.35
             : isTT
-            ? 1.0
+            ? (lv.repeatCount || 3) >= 4
+              ? 1.45
+              : 1.05
             : isClassic
             ? 1.15
             : lv.rank <= 4
             ? 1.45
             : 1.05;
           ctx.setLineDash(
-            isHot || isClassic || (isTT && (lv.isMajor || lv.ttPool !== 'D')) || (!isTT && lv.rank <= 4)
+            isHot || isClassic || (isTT && (isTTConfluence || lv.ttPool !== 'D' || (lv.repeatCount || 0) >= 4)) || (!isTT && lv.rank <= 4)
               ? []
               : [5, 3]
           );
-          ctx.globalAlpha = isHot || (isTT && lv.isMajor) ? 1 : isTT && lv.ttPool === 'D' ? 0.68 : 0.82;
+          ctx.globalAlpha = isHot || isTTConfluence || (isTT && lv.ttPool === 'M') ? 1 : isTT && lv.ttPool === 'D' ? 0.72 : 0.85;
           ctx.moveTo(0, y);
           ctx.lineTo(W, y);
           ctx.stroke();

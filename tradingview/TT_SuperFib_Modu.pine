@@ -3,11 +3,11 @@ indicator("SuperFib — NQ=F TT Modu (2026-12-11)", shorttitle="TT SuperFib", ov
 
 // ============================================================================
 // SAF ÇİZİCİ (Hesaplama YOK · EM YOK · Sitedeki Birebir Değerler · 0 Kasma)
-// Kaynak: superfib-nq.vercel.app | NQ=F · TT Modu (Ölçekli) · 77 Seviye (2026-12-11)
+// Kaynak: superfib-nq.vercel.app | NQ=F · AdioAesa/superfib Birebir (0,01) · 169 Seviye (2026-12-11)
 // ============================================================================
-bool   i_showDW    = input.bool(true,  "MAJOR ★ Seviyeler Göster (Altın)")
-bool   i_showW     = input.bool(true,  "Weekly SuperFib Göster (Kırmızı)")
-bool   i_showD     = input.bool(false, "Daily SuperFib Göster (Mavi)")
+bool   i_showDW    = input.bool(true,  "Çakışma ★ & Monthly 2x+ Göster (Altın)")
+bool   i_showW     = input.bool(true,  "Weekly 2x+ SuperFib Göster (Kırmızı)")
+bool   i_showD     = input.bool(false, "Daily 3x+ SuperFib Göster (Mavi)")
 bool   i_showPWC   = input.bool(true,  "PWC Göster (Site / em-week.vercel.app)")
 float  i_pwcVal    = input.float(26312.85, "PWC Değeri (0 = Kapalı)", minval=0.0, step=0.01)
 float  i_bandPct   = input.float(5.0,  "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5)
@@ -58,25 +58,50 @@ if barstate.islast and bar_index != lastBar
 
     int xEnd = bar_index + i_rightBars
 
-    array<float>  p1 = array.from(26353.00, 26435.00, 26209.00, 26142.00, 26733.00, 26051.00, 25972.00, 26837.00, 26922.00, 25728.00, 25599.00, 27231.00, 27295.00, 25488.00, 25251.00, 25235.00, 25112.00, 27757.00, 24964.00, 27861.00)
-    array<int>    g1 = array.from(2, 2, 2, 3, 3, 2, 2, 3, 3, 2, 2, 1, 2, 2, 2, 2, 2, 1, 3, 3)
-    array<string> t1 = array.from("W 7x  26353.00", "W 7x  26435.00", "W 6x  26209.00", "MAJOR W 10x  26142.00", "MAJOR W 8x  26733.00", "W 5x  26051.00", "W 6x  25972.00", "MAJOR W 9x  26837.00", "MAJOR W 8x  26922.00", "W 7x  25728.00", "W 7x  25599.00", "D 6x  27231.00", "W 7x  27295.00", "W 7x  25488.00", "W 6x  25251.00", "W 6x  25235.00", "W 6x  25112.00", "D 4x  27757.00", "MAJOR W 9x  24964.00", "MAJOR ★  27861.00")
+    array<float>  p1 = array.from(26399.00, 26435.00, 26378.38, 26505.50, 26520.00, 26284.63, 26274.00, 26260.00, 26231.50, 26586.00, 26141.75, 26682.50, 26107.00, 26712.50, 26751.25, 25943.00, 26922.25, 25834.75, 27000.88, 25798.75)
+    array<int>    g1 = array.from(2, 2, 1, 1, 2, 2, 1, 2, 1, 2, 2, 1, 2, 1, 2, 1, 2, 1, 1, 1)
+    array<string> t1 = array.from("W 2x  26399.00", "W 2x  26435.00", "D 3x  26378.38", "D 3x  26505.50", "W 2x  26520.00", "W 2x  26284.63", "D 3x  26274.00", "W 2x  26260.00", "D 3x  26231.50", "W 2x  26586.00", "W 2x  26141.75", "D 3x  26682.50", "W 2x  26107.00", "D 3x  26712.50", "W 2x  26751.25", "D 3x  25943.00", "W 2x  26922.25", "D 3x  25834.75", "D 3x  27000.88", "D 3x  25798.75")
     f_draw_batch(drawnLines, drawnLabels, p1, g1, t1, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-    array<float>  p2 = array.from(27900.00, 24794.00, 24670.00, 24652.00, 24637.00, 28286.00, 24488.00, 28351.00, 24382.00, 28426.00, 28474.00, 28497.00, 24277.00, 28540.00, 28576.00, 24180.00, 28642.00, 24120.00, 28769.00, 28818.00)
-    array<int>    g2 = array.from(1, 2, 2, 3, 2, 1, 3, 1, 2, 1, 1, 1, 2, 1, 2, 3, 1, 2, 1, 1)
-    array<string> t2 = array.from("D 5x  27900.00", "W 5x  24794.00", "W 6x  24670.00", "MAJOR W 8x  24652.00", "W 6x  24637.00", "D 7x  28286.00", "MAJOR W 8x  24488.00", "D 9x  28351.00", "W 5x  24382.00", "D 6x  28426.00", "D 4x  28474.00", "D 6x  28497.00", "W 7x  24277.00", "D 8x  28540.00", "W 5x  28576.00", "MAJOR W 8x  24180.00", "D 4x  28642.00", "W 7x  24120.00", "D 7x  28769.00", "D 4x  28818.00")
+    array<float>  p2 = array.from(27034.00, 27048.81, 27067.75, 27078.75, 25733.25, 25717.50, 25693.00, 27129.00, 25670.00, 27155.50, 25654.75, 25637.50, 27195.00, 27238.75, 27270.50, 25487.63, 27339.25, 25444.75, 27373.75, 25354.50)
+    array<int>    g2 = array.from(2, 2, 1, 3, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 3, 1, 2, 1, 1)
+    array<string> t2 = array.from("W 2x  27034.00", "W 2x  27048.81", "D 3x  27067.75", "D+W ★  27078.75", "D 3x  25733.25", "W 2x  25717.50", "D 3x  25693.00", "D 3x  27129.00", "D 3x  25670.00", "D 3x  27155.50", "W 3x  25654.75", "D 4x  25637.50", "D 3x  27195.00", "D 4x  27238.75", "D 3x  27270.50", "D+W ★  25487.63", "D 3x  27339.25", "W 2x  25444.75", "D 3x  27373.75", "D 5x  25354.50")
     f_draw_batch(drawnLines, drawnLabels, p2, g2, t2, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-    array<float>  p3 = array.from(28860.00, 23912.00, 23859.00, 23833.00, 29059.00, 29411.00, 23346.00, 29478.00, 23233.00, 23216.00, 29631.00, 23048.00, 23032.00, 29846.00, 22900.00, 29965.00, 30018.00, 22766.00, 30063.00, 30107.00)
-    array<int>    g3 = array.from(1, 2, 2, 3, 3, 1, 2, 1, 2, 2, 3, 2, 2, 1, 3, 1, 1, 2, 1, 1)
-    array<string> t3 = array.from("D 6x  28860.00", "W 5x  23912.00", "W 5x  23859.00", "MAJOR W 9x  23833.00", "MAJOR D 12x  29059.00", "D 5x  29411.00", "W 5x  23346.00", "D 6x  29478.00", "W 5x  23233.00", "W 6x  23216.00", "MAJOR D 10x  29631.00", "W 7x  23048.00", "W 5x  23032.00", "D 8x  29846.00", "MAJOR W 9x  22900.00", "D 6x  29965.00", "D 9x  30018.00", "W 6x  22766.00", "D 6x  30063.00", "D 7x  30107.00")
+    array<float>  p3 = array.from(25316.63, 25291.75, 27536.25, 25275.00, 27542.50, 27570.25, 25245.00, 27579.50, 25202.50, 27674.00, 25059.75, 25034.00, 27795.00, 24804.75, 24778.75, 28060.25, 24750.75, 24726.75, 24686.50, 24667.81)
+    array<int>    g3 = array.from(2, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1)
+    array<string> t3 = array.from("W 2x  25316.63", "D 3x  25291.75", "D 3x  27536.25", "D 3x  25275.00", "D 3x  27542.50", "W 2x  27570.25", "D 3x  25245.00", "W 2x  27579.50", "D 3x  25202.50", "D 3x  27674.00", "D 3x  25059.75", "D 4x  25034.00", "D 4x  27795.00", "W 2x  24804.75", "W 2x  24778.75", "W 2x  28060.25", "D 3x  24750.75", "D 4x  24726.75", "D 3x  24686.50", "D 3x  24667.81")
     f_draw_batch(drawnLines, drawnLabels, p3, g3, t3, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
-    array<float>  p4 = array.from(22626.00, 30178.00, 30293.00, 22451.00, 22429.00, 30415.00, 30473.00, 30513.00, 30562.00, 22152.00, 30642.00, 30671.00, 30713.00, 30856.00, 30985.00, 31061.00, 21688.00)
-    array<int>    g4 = array.from(2, 3, 1, 2, 2, 3, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 2)
-    array<string> t4 = array.from("W 6x  22626.00", "MAJOR D 11x  30178.00", "D 4x  30293.00", "W 6x  22451.00", "W 6x  22429.00", "MAJOR D 10x  30415.00", "D 9x  30473.00", "D 9x  30513.00", "D 6x  30562.00", "MAJOR W 12x  22152.00", "D 4x  30642.00", "D 8x  30671.00", "D 4x  30713.00", "D 5x  30856.00", "D 4x  30985.00", "D 6x  31061.00", "W 5x  21688.00")
+    array<float>  p4 = array.from(24646.00, 24641.75, 28237.38, 28261.25, 28279.25, 24476.75, 24444.00, 24435.94, 24409.44, 24342.25, 24308.75, 24263.75, 24231.75, 24221.63, 24120.00, 24108.75, 24043.00, 24026.38, 23986.50, 23956.25)
+    array<int>    g4 = array.from(2, 3, 2, 2, 2, 2, 1, 1, 2, 2, 1, 2, 1, 2, 2, 2, 1, 1, 1, 1)
+    array<string> t4 = array.from("W 2x  24646.00", "D+W ★  24641.75", "W 2x  28237.38", "W 2x  28261.25", "W 2x  28279.25", "W 2x  24476.75", "D 3x  24444.00", "D 3x  24435.94", "W 2x  24409.44", "W 2x  24342.25", "D 3x  24308.75", "W 2x  24263.75", "D 3x  24231.75", "W 2x  24221.63", "W 2x  24120.00", "W 2x  24108.75", "D 3x  24043.00", "D 3x  24026.38", "D 3x  23986.50", "D 3x  23956.25")
     f_draw_batch(drawnLines, drawnLabels, p4, g4, t4, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+
+    array<float>  p5 = array.from(23845.00, 23792.75, 23772.50, 23761.25, 23739.75, 29076.50, 23689.00, 23637.25, 23621.25, 29195.00, 23536.88, 23532.00, 23526.00, 23515.00, 23479.00, 23425.88, 23380.50, 23367.00, 23306.75, 23256.00)
+    array<int>    g5 = array.from(1, 3, 1, 1, 1, 1, 1, 3, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1)
+    array<string> t5 = array.from("D 3x  23845.00", "D+W ★  23792.75", "D 3x  23772.50", "D 3x  23761.25", "D 3x  23739.75", "D 3x  29076.50", "D 3x  23689.00", "D+W ★  23637.25", "D 3x  23621.25", "W 2x  29195.00", "D 3x  23536.88", "D 3x  23532.00", "D 3x  23526.00", "D 3x  23515.00", "W 2x  23479.00", "D 3x  23425.88", "D 3x  23380.50", "D 3x  23367.00", "W 2x  23306.75", "D 3x  23256.00")
+    f_draw_batch(drawnLines, drawnLabels, p5, g5, t5, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+
+    array<float>  p6 = array.from(23234.13, 23206.50, 29631.00, 23148.50, 23062.50, 23047.50, 23045.19, 23032.00, 23027.38, 23025.25, 23009.50, 22990.75, 22961.50, 22958.75, 22939.25, 22934.75, 22892.50, 22881.50, 22859.75, 22850.00)
+    array<int>    g6 = array.from(2, 1, 1, 1, 1, 3, 2, 2, 2, 2, 2, 1, 3, 1, 3, 1, 1, 1, 2, 1)
+    array<string> t6 = array.from("W 2x  23234.13", "D 3x  23206.50", "D 3x  29631.00", "D 3x  23148.50", "D 3x  23062.50", "D+W ★  23047.50", "W 2x  23045.19", "W 2x  23032.00", "W 2x  23027.38", "W 2x  23025.25", "W 2x  23009.50", "D 3x  22990.75", "D+W ★  22961.50", "D 3x  22958.75", "D+W ★  22939.25", "D 3x  22934.75", "D 3x  22892.50", "D 3x  22881.50", "W 2x  22859.75", "D 3x  22850.00")
+    f_draw_batch(drawnLines, drawnLabels, p6, g6, t6, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+
+    array<float>  p7 = array.from(22816.00, 22795.63, 22782.00, 22772.75, 22769.50, 22751.25, 22745.75, 22709.25, 22703.25, 22694.00, 22670.25, 22653.50, 22614.38, 22606.31, 22590.00, 22556.00, 22512.50, 22502.00, 22489.00, 22488.75)
+    array<int>    g7 = array.from(1, 1, 1, 1, 1, 3, 2, 1, 1, 1, 2, 1, 1, 2, 1, 3, 1, 2, 1, 1)
+    array<string> t7 = array.from("D 3x  22816.00", "D 3x  22795.63", "D 3x  22782.00", "D 3x  22772.75", "D 3x  22769.50", "D+W ★  22751.25", "W 2x  22745.75", "D 3x  22709.25", "D 3x  22703.25", "D 3x  22694.00", "W 2x  22670.25", "D 3x  22653.50", "D 3x  22614.38", "W 2x  22606.31", "D 3x  22590.00", "D+W ★  22556.00", "D 3x  22512.50", "W 2x  22502.00", "D 3x  22489.00", "D 3x  22488.75")
+    f_draw_batch(drawnLines, drawnLabels, p7, g7, t7, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+
+    array<float>  p8 = array.from(22472.75, 22432.50, 22402.75, 22385.00, 22361.25, 22294.25, 30536.00, 22276.00, 22213.75, 22183.13, 30663.75, 22107.00, 22096.00, 22069.38, 30765.00, 22004.75, 21976.50, 21966.00, 21957.50, 21953.75)
+    array<int>    g8 = array.from(1, 1, 1, 1, 2, 1, 3, 1, 1, 1, 1, 2, 2, 1, 1, 3, 1, 1, 1, 1)
+    array<string> t8 = array.from("D 3x  22472.75", "D 3x  22432.50", "D 3x  22402.75", "D 3x  22385.00", "W 2x  22361.25", "D 3x  22294.25", "M 2x  30536.00", "D 4x  22276.00", "D 3x  22213.75", "D 3x  22183.13", "D 3x  30663.75", "W 2x  22107.00", "W 2x  22096.00", "D 3x  22069.38", "D 3x  30765.00", "D+W ★  22004.75", "D 3x  21976.50", "D 3x  21966.00", "D 3x  21957.50", "D 3x  21953.75")
+    f_draw_batch(drawnLines, drawnLabels, p8, g8, t8, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
+
+    array<float>  p9 = array.from(21894.50, 21875.00, 21874.50, 21801.25, 21777.50, 21729.50, 21716.00, 21694.00, 21676.19)
+    array<int>    g9 = array.from(1, 1, 1, 3, 1, 1, 1, 1, 3)
+    array<string> t9 = array.from("D 4x  21894.50", "D 3x  21875.00", "D 3x  21874.50", "D+W ★  21801.25", "D 3x  21777.50", "D 3x  21729.50", "D 3x  21716.00", "D 3x  21694.00", "D+W ★  21676.19")
+    f_draw_batch(drawnLines, drawnLabels, p9, g9, t9, xEnd, i_bandPct, i_showDW, i_showW, i_showD, i_colDW, i_colW, i_colD, isPill, lblSize)
 
     if i_showPWC and i_pwcVal > 0.0
         f_draw_one(drawnLines, drawnLabels, i_pwcVal, "PWC  " + str.tostring(i_pwcVal, "#.00"), i_colPWC, 1, line.style_dashed, xEnd, isPill, lblSize)

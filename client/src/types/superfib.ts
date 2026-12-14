@@ -48,9 +48,10 @@ export interface SourceCandle {
 export interface SuperFibLevel {
   id: string;
   mode: 'classic' | 'weighted';
-  ttPool?: 'D' | 'W' | 'D+W';
+  ttPool?: 'D' | 'W' | 'M' | 'D+W' | 'W+M' | 'D+M' | 'D+W+M';
   dailyRepeat?: number;
   weeklyRepeat?: number;
+  monthlyRepeat?: number;
   rank: number;
   price: number;
   zoneLow: number;
@@ -132,13 +133,15 @@ export interface TTModeResult {
   autoDailyMin: number;
   effectiveDailyMin: number;
   effectiveWeeklyMin: number;
+  effectiveMonthlyMin?: number;
   autoEscalatedDaily: boolean;
   autoRelaxedDaily: boolean;
-  barsUsed: { D: number; W: number };
+  barsUsed: { D: number; W: number; M?: number };
   counts: {
     total: number;
     major?: number;
     confluenceDW: number;
+    monthly?: number;
     daily: number;
     daily4xPlus: number;
     weekly: number;
@@ -355,7 +358,6 @@ export interface AnalyzeParams {
   fixedWidthPoints: number;
   bandPct: number;
   ttWindow: 'tt_video' | 'date_range';
-  ttPrecision: 'scale' | 'exact';
   selectedWeekKey: string;
   emFormula: 'straddle_calibrated' | 'trading_days' | 'calendar_days';
   manualEmPoints: string;

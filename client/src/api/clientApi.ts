@@ -143,7 +143,6 @@ export async function apiAnalyze(
       bandPct: String(p.bandPct),
       emFormula: p.emFormula,
       ttWindow: p.ttWindow,
-      ttPrecision: p.ttPrecision,
     });
     if (p.endDate) qs.set('endDate', p.endDate);
     if (p.selectedWeekKey) qs.set('selectedWeekKey', p.selectedWeekKey);
