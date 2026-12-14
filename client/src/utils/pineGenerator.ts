@@ -117,11 +117,12 @@ indicator("SuperFib POI — ${symbol} ${modeLabel} (${asOfDate})", shorttitle="T
 // ============================================================================
 string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
 bool   i_mergeZones = input.bool(true,  "Yakın Çizgileri Tek Alan (Bölge) Yap", group=GRP_FILT)
-float  i_zoneGapPct = input.float(0.20, "Bölge Birleştirme Eşiği (%)", minval=0.02, maxval=1.50, step=0.02, group=GRP_FILT, tooltip="Birbirine bu yüzde içindeki yakın çizgileri tek yarı-şeffaf kutu (alan) yapar. NQ'da %0.20 ≈ 50 puan.")
-bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca PDH/PDL, PWH/PWL, PWC, Swing H/L veya açık FVG ile çakışan SuperFib çizgi/bölgelerini gösterir.")
-float  i_poiTolPct  = input.float(0.20, "POI Çakışma Toleransı (%)", minval=0.05, maxval=1.00, step=0.05, group=GRP_FILT, tooltip="Bir SuperFib çizgisi/bölgesi POI'ye bu mesafe içindeyse çakışma etiketi [PDH/PDL/FVG/SWING] alır.")
+float  i_zoneGapPct = input.float(0.15, "Bölge Birleştirme Eşiği (%)", minval=0.02, maxval=1.00, step=0.01, group=GRP_FILT, tooltip="Birbirine bu yüzde içindeki yakın çizgileri tek yarı-şeffaf kutu (alan) yapar. NQ'da %0.15 ≈ 39 puan.")
+float  i_maxZonePct = input.float(0.25, "Maksimum Kutu Genişliği (%)", minval=0.05, maxval=1.50, step=0.05, group=GRP_FILT, tooltip="Zincirleme dev kutu oluşmaması için tek bir bölgenin üst sınır genişliği (NQ'da %0.25 ≈ 65 puan).")
+bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca PDH/PDL, PWH/PWL, PWC, alınmamış Swing H/L veya açık FVG ile çakışan SuperFib çizgi/bölgelerini gösterir.")
+float  i_poiTolPct  = input.float(0.10, "POI Çakışma Toleransı (%)", minval=0.02, maxval=0.50, step=0.02, group=GRP_FILT, tooltip="Bir SuperFib çizgisi/bölgesi POI'ye bu mesafe içindeyse çakışma etiketi alır. NQ'da %0.10 ≈ 26 puan.")
 bool   i_poiPDHL    = input.bool(true,  "POI: PDH / PDL & PWH / PWL", group=GRP_FILT)
-bool   i_poiSwing   = input.bool(true,  "POI: Swing High / Low Tepeleri", group=GRP_FILT)
+bool   i_poiSwing   = input.bool(true,  "POI: Alınmamış (Unswept) Swing H/L", group=GRP_FILT)
 bool   i_poiFvg     = input.bool(true,  "POI: Açık (Kapanmamış) FVG Bölgeleri", group=GRP_FILT)
 int    i_pivLen     = input.int(5,      "Swing Pivot Hassasiyeti (Sağ/Sol Mum)", minval=2, maxval=20, group=GRP_FILT)
 
@@ -171,19 +172,43 @@ else
     curWkH := na(curWkH) ? high : math.max(curWkH, high)
     curWkL := na(curWkL) ? low  : math.min(curWkL, low)
 
-// Swing High / Low POI havuzu (son 24 tepe ve 24 dip)
+// Alınmamış (Unswept) Swing High / Low POI havuzu (kırılan/alınan eski tepeler otomatik silinir!)
 var array<float> swingHs = array.new<float>()
 var array<float> swingLs = array.new<float>()
+int shi = array.size(swingHs) - 1
+while shi >= 0
+    if high > array.get(swingHs, shi)
+        array.remove(swingHs, shi)
+    shi -= 1
+int sli = array.size(swingLs) - 1
+while sli >= 0
+    if low < array.get(swingLs, sli)
+        array.remove(swingLs, sli)
+    sli -= 1
+
 float ph = ta.pivothigh(high, i_pivLen, i_pivLen)
 float pl = ta.pivotlow(low, i_pivLen, i_pivLen)
 if not na(ph)
-    array.push(swingHs, ph)
-    if array.size(swingHs) > 24
-        array.shift(swingHs)
+    // Pivotun oluştuğu bar ile şimdiki bar arasında kırılmadıysa ekle
+    bool phBroken = false
+    for k = 0 to i_pivLen - 1
+        if high[k] > ph
+            phBroken := true
+            break
+    if not phBroken
+        array.push(swingHs, ph)
+        if array.size(swingHs) > 20
+            array.shift(swingHs)
 if not na(pl)
-    array.push(swingLs, pl)
-    if array.size(swingLs) > 24
-        array.shift(swingLs)
+    bool plBroken = false
+    for k = 0 to i_pivLen - 1
+        if low[k] < pl
+            plBroken := true
+            break
+    if not plBroken
+        array.push(swingLs, pl)
+        if array.size(swingLs) > 20
+            array.shift(swingLs)
 
 // Açık (Kapanmamış) ICT FVG havuzu (son 16 açık boşluk)
 var array<float> fvgLo = array.new<float>()
@@ -349,7 +374,9 @@ ${batchBlocks.join('\n')}
                 while merging
                     if idx + 1 < n
                         float nxt = array.get(allPx, idx + 1)
-                        if (nxt - zHi) / math.max(zLo, 1.0) * 100.0 <= i_zoneGapPct
+                        bool gapOk = (nxt - zHi) / math.max(zLo, 1.0) * 100.0 <= i_zoneGapPct
+                        bool maxOk = (nxt - zLo) / math.max(zLo, 1.0) * 100.0 <= i_maxZonePct
+                        if gapOk and maxOk
                             idx += 1
                             zHi := nxt
                             zPl := math.max(zPl, array.get(allPl, idx))
