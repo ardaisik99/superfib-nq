@@ -215,7 +215,7 @@ const string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
 bool   i_mergeZones = input.bool(true,  "Yakın Çizgileri Tek Alan (Bölge) Yap", group=GRP_FILT)
 float  i_zoneGapPct = input.float(0.15, "Bölge Birleştirme Eşiği (%)", minval=0.02, maxval=1.00, step=0.01, group=GRP_FILT, tooltip="Birbirine bu yüzde içindeki yakın çizgileri tek yarı-şeffaf kutu yapar (%0.15 ≈ NQ 39p / SPX 10p / NVDA $0.19).")
 float  i_maxZonePct = input.float(0.25, "Maksimum Kutu Genişliği (%)", minval=0.05, maxval=1.50, step=0.05, group=GRP_FILT, tooltip="Zincirleme dev kutu oluşmaması için tek bölgenin üst sınır genişliği.")
-bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca alınmamış PDH/PDL, PWH/PWL, PWC, Haftalık EM, alınmamış Swing H/L veya açık HTF FVG ile çakışan SuperFib çizgi/bölgelerini gösterir.")
+bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca alınmamış PDH/PDL, PWH/PWL, PWC, Haftalık EM, alınmamış Swing H/L veya açık HTF FVG ile çakışan SuperFib çizgi/bölgelerini gösterir (Altın Çakışma ★ / Monthly seviyeleri her zaman korunur).")
 float  i_poiTolPct  = input.float(0.10, "Nokta POI Toleransı (% · PWC/EM/PDH/Swing)", minval=0.02, maxval=0.50, step=0.02, group=GRP_FILT, tooltip="Tek fiyatlı POI'ler (PWC, EM, PDH/PDL, Swing) için tolerans. HTF FVG'lerde ekstra tolerans eklenmez, doğrudan gerçek kesişim aranır.")
 string i_fvgMit     = input.string("Yarı Dolum (%50 CE)", "FVG Alınmış Sayılma Kuralı", options=["İlk Temas (Hiç Dokunulmamış)", "Yarı Dolum (%50 CE)", "Tam Dolum (Bütünüyle Kapanan)"], group=GRP_FILT, tooltip="Fiyat FVG'yi bu seviyeye kadar doldurduğunda FVG alınmış (mitigated) sayılır ve POI havuzundan otomatik silinir.")
 bool   i_drawPoiRef = input.bool(false, "Aktif Alınmamış PDH/L & FVG'leri Göster (Doğrulama)", group=GRP_FILT, tooltip="Açıldığında indikatörün çakışma saydığı alınmamış PDH/PDL, PWH/PWL çizgilerini ve açık HTF FVG kutularını soluk şekilde grafikte gösterir.")
@@ -287,28 +287,30 @@ float effEm  = i_emPts  > 0.0 ? i_emPts  : autoEm
 // ============================================================================
 // HAFİF GERÇEK ZAMANLI POI İZLEYİCİ (0 request.security · Sadece ALINMAMIŞ POI'ler)
 // ============================================================================
+int chartSec = timeframe.in_seconds()
 var float curDayH  = na
 var float curDayL  = na
 var float pdh      = na
 var float pdl      = na
 var bool  pdhTaken = false
 var bool  pdlTaken = false
-if timeframe.change("D")
-    pdh      := curDayH
-    pdl      := curDayL
-    pdhTaken := false
-    pdlTaken := false
-    curDayH  := high
-    curDayL  := low
-else
-    curDayH  := na(curDayH) ? high : math.max(curDayH, high)
-    curDayL  := na(curDayL) ? low  : math.min(curDayL, low)
-if not na(pdh) and high >= pdh
-    pdhTaken := true
-if not na(pdl) and low <= pdl
-    pdlTaken := true
-float livePdh = pdhTaken ? na : pdh
-float livePdl = pdlTaken ? na : pdl
+if chartSec <= 86400
+    if timeframe.change("D")
+        pdh      := curDayH
+        pdl      := curDayL
+        pdhTaken := false
+        pdlTaken := false
+        curDayH  := high
+        curDayL  := low
+    else
+        curDayH  := na(curDayH) ? high : math.max(curDayH, high)
+        curDayL  := na(curDayL) ? low  : math.min(curDayL, low)
+    if not na(pdh) and high >= pdh
+        pdhTaken := true
+    if not na(pdl) and low <= pdl
+        pdlTaken := true
+float livePdh = (chartSec <= 86400 and not pdhTaken) ? pdh : na
+float livePdl = (chartSec <= 86400 and not pdlTaken) ? pdl : na
 
 var float curWkH   = na
 var float curWkL   = na
@@ -316,22 +318,23 @@ var float pwh      = na
 var float pwl      = na
 var bool  pwhTaken = false
 var bool  pwlTaken = false
-if timeframe.change("W")
-    pwh      := curWkH
-    pwl      := curWkL
-    pwhTaken := false
-    pwlTaken := false
-    curWkH   := high
-    curWkL   := low
-else
-    curWkH   := na(curWkH) ? high : math.max(curWkH, high)
-    curWkL   := na(curWkL) ? low  : math.min(curWkL, low)
-if not na(pwh) and high >= pwh
-    pwhTaken := true
-if not na(pwl) and low <= pwl
-    pwlTaken := true
-float livePwh = pwhTaken ? na : pwh
-float livePwl = pwlTaken ? na : pwl
+if chartSec <= 604800
+    if timeframe.change("W")
+        pwh      := curWkH
+        pwl      := curWkL
+        pwhTaken := false
+        pwlTaken := false
+        curWkH   := high
+        curWkL   := low
+    else
+        curWkH   := na(curWkH) ? high : math.max(curWkH, high)
+        curWkL   := na(curWkL) ? low  : math.min(curWkL, low)
+    if not na(pwh) and high >= pwh
+        pwhTaken := true
+    if not na(pwl) and low <= pwl
+        pwlTaken := true
+float livePwh = (chartSec <= 604800 and not pwhTaken) ? pwh : na
+float livePwl = (chartSec <= 604800 and not pwlTaken) ? pwl : na
 
 // Alınmamış (Unswept) Swing High / Low POI havuzu (kırılan/alınan eski tepeler otomatik silinir!)
 var array<float> swingHs = array.new<float>()
@@ -372,7 +375,6 @@ if not na(pivLo)
 
 // Açık (Alınmamış / Unmitigated) HTF FVG havuzları: SADECE 15dk / 1S / 4S / 1G
 // Yönlü (+1 Bullish / -1 Bearish) takip edilir; gap ile üstünden atlansa veya hemen sonraki mumda dolsa bile anında silinir!
-int chartSec = timeframe.in_seconds()
 int fvgMitMode = i_fvgMit == "İlk Temas (Hiç Dokunulmamış)" ? 0 : i_fvgMit == "Tam Dolum (Bütünüyle Kapanan)" ? 2 : 1
 
 f_track_htf_fvg(simple string tfStr, simple float minGapPct, int mitMode, array<float> loArr, array<float> hiArr, array<int> dirArr) =>
@@ -595,8 +597,8 @@ f_draw_fvg_refs(array<box> bxs, array<label> lbs, array<float> fLo, array<float>
             float vHi = array.get(fHi, fi)
             float vMd = (vLo + vHi) * 0.5
             if math.abs(vMd - close) / math.max(close, 1.0) * 100.0 <= bandPct
-                box rbx = box.new(left=math.max(0, bar_index - 12), top=vHi, right=xEnd, bottom=vLo, xloc=xloc.bar_index, border_color=color.new(col, 45), border_style=line.style_dotted, border_width=1, bgcolor=color.new(col, 90))
-                label rlb = label.new(x=math.max(0, bar_index - 12), y=vHi, text=tfLbl + " (" + str.tostring(vLo, "#.0") + "–" + str.tostring(vHi, "#.0") + ")", xloc=xloc.bar_index, yloc=yloc.price, color=color.new(color.white, 100), textcolor=col, style=label.style_label_lower_left, size=size.tiny)
+                box rbx = box.new(left=math.max(0, bar_index - 20), top=vHi, right=xEnd, bottom=vLo, xloc=xloc.bar_index, border_color=color.new(col, 45), border_style=line.style_dotted, border_width=1, bgcolor=color.new(col, 90))
+                label rlb = label.new(x=math.max(0, bar_index - 20), y=vHi, text=tfLbl + " (" + str.tostring(vLo, "#.0") + "–" + str.tostring(vHi, "#.0") + ")", xloc=xloc.bar_index, yloc=yloc.price, color=color.new(color.white, 100), textcolor=col, style=label.style_label_lower_left, size=size.tiny)
                 array.push(bxs, rbx)
                 array.push(lbs, rlb)
 

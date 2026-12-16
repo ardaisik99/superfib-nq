@@ -97,10 +97,10 @@ export function determineMarketState(meta, instrumentType = 'FUTURE', nowMs = Da
     if (reg && nowSec >= reg.start && nowSec < reg.end) {
       return { code: 'REGULAR', label: 'Piyasa Açık (Ana Seans)', isOpen: true };
     }
-    if (pre && pre.end > pre.start && nowSec >= pre.start && nowSec < pre.end) {
+    if (instrumentType !== 'INDEX' && pre && pre.end > pre.start && nowSec >= pre.start && nowSec < pre.end) {
       return { code: 'PRE', label: 'Pre-Market (Açılış Öncesi)', isOpen: true };
     }
-    if (post && post.end > post.start && nowSec >= post.start && nowSec < post.end) {
+    if (instrumentType !== 'INDEX' && post && post.end > post.start && nowSec >= post.start && nowSec < post.end) {
       return { code: 'POST', label: 'After-Hours (Kapanış Sonrası)', isOpen: true };
     }
   }
@@ -151,23 +151,52 @@ async function fetchYahooRaw(symbol, queryParams) {
 /**
  * Parse Yahoo daily chart response into clean normalized daily OHLC bars.
  */
-function parseDailyResult(result, instrumentType) {
+export function parseDailyResult(result, instrumentType) {
   const meta = result.meta || {};
   const ts = result.timestamp || [];
   const q = result.indicators?.quote?.[0] || {};
   const adj = result.indicators?.adjclose?.[0]?.adjclose || [];
+  const metaPrice =
+    typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice) && meta.regularMarketPrice > 0
+      ? meta.regularMarketPrice
+      : null;
+  const metaDateNY =
+    meta.regularMarketTime && Number.isFinite(Number(meta.regularMarketTime))
+      ? normalizeTradingDate(
+          toNewYorkParts(Number(meta.regularMarketTime)).dateStr,
+          Number(meta.regularMarketTime),
+          instrumentType
+        )
+      : null;
 
   const bars = [];
   for (let i = 0; i < ts.length; i++) {
     const o = q.open?.[i];
-    const h = q.high?.[i];
-    const l = q.low?.[i];
-    const c = q.close?.[i];
+    let h = q.high?.[i];
+    let l = q.low?.[i];
+    let c = q.close?.[i];
+    const ny = toNewYorkParts(ts[i]);
+    const tradeDate = normalizeTradingDate(ny.dateStr, ts[i], instrumentType);
+
+    // Yahoo v8 bug guard: between US cash close and next session open, Yahoo populates O/H/L on the
+    // final daily bar while leaving quote.close[last] = null and placing the official close in meta.regularMarketPrice.
+    if (
+      i === ts.length - 1 &&
+      (c === null || c === undefined || !Number.isFinite(c) || c <= 0) &&
+      metaPrice !== null &&
+      metaDateNY === tradeDate &&
+      [o, h, l].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0) &&
+      metaPrice >= l * 0.99 &&
+      metaPrice <= h * 1.01
+    ) {
+      c = metaPrice;
+      h = Math.max(h, c);
+      l = Math.min(l, c);
+    }
+
     if (![o, h, l, c].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)) {
       continue;
     }
-    const ny = toNewYorkParts(ts[i]);
-    const tradeDate = normalizeTradingDate(ny.dateStr, ts[i], instrumentType);
     bars.push({
       date: tradeDate,
       timestamp: ts[i],
@@ -208,7 +237,7 @@ function parseDailyResult(result, instrumentType) {
 /**
  * Parse Yahoo intraday chart response (1h or 5m).
  */
-function parseIntradayResult(result) {
+export function parseIntradayResult(result) {
   const ts = result.timestamp || [];
   const q = result.indicators?.quote?.[0] || {};
   const bars = [];
@@ -221,15 +250,24 @@ function parseIntradayResult(result) {
       continue;
     }
     const ny = toNewYorkParts(ts[i]);
+    const timeET = `${String(ny.hour).padStart(2, '0')}:${String(ny.minute).padStart(2, '0')}`;
+    const vol = typeof q.volume?.[i] === 'number' ? q.volume[i] : 0;
+    // Skip Yahoo's phantom zero-range 16:00 ET settlement tick on cash indices (creates ugly flat bar on 15m/1h/4h)
+    if (timeET === '16:00' && o === h && h === l && l === c && vol === 0 && bars.length > 0 && bars[bars.length - 1].date === ny.dateStr) {
+      bars[bars.length - 1].close = Number(c.toFixed(4));
+      bars[bars.length - 1].high = Math.max(bars[bars.length - 1].high, Number(c.toFixed(4)));
+      bars[bars.length - 1].low = Math.min(bars[bars.length - 1].low, Number(c.toFixed(4)));
+      continue;
+    }
     bars.push({
       timestamp: ts[i],
       date: ny.dateStr,
-      timeET: `${String(ny.hour).padStart(2, '0')}:${String(ny.minute).padStart(2, '0')}`,
+      timeET,
       open: Number(o.toFixed(4)),
       high: Number(h.toFixed(4)),
       low: Number(l.toFixed(4)),
       close: Number(c.toFixed(4)),
-      volume: typeof q.volume?.[i] === 'number' ? q.volume[i] : 0,
+      volume: vol,
     });
   }
   return {

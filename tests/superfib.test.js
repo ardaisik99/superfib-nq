@@ -26,6 +26,7 @@ import { parseOptionChartsHtml, matchOptionExpForFriday } from '../server/engine
 import { parseEmWeekHtml, matchEmWeekForFriday } from '../server/engine/emWeekPure.js';
 import { buildCausalPriorSnapshot, runWalkForwardBacktest } from '../server/engine/backtest.js';
 import { getInstrument } from '../server/engine/instruments.js';
+import { parseDailyResult, parseIntradayResult } from '../server/engine/yahoo.js';
 
 test('1. Reference test candle exact SuperFib projections (High=20200, Low=20000, Range=200)', () => {
   const bar = {
@@ -645,4 +646,61 @@ test('14. ^NDX 0.25-tick OHLC parity in TT Modu matches NQ1! lattice without alt
   });
   assert.equal(parity.precisionUsed.inputTick, 0.25);
   assert.equal(parity.levels.some((l) => l.ttPool === 'W' && Math.abs(l.price - 20400) < 0.01), true);
+});
+
+test('15. Yahoo v8 last-bar null close recovery (regularMarketPrice) & flat 16:00 ET intraday tick cleanup', () => {
+  // Simulate Yahoo v8 ^NDX response on Dec 16 morning where Dec 15 bar has O/H/L valid but close=null
+  const mockDaily = {
+    meta: {
+      symbol: '^NDX',
+      exchangeName: 'NIM',
+      exchangeTimezoneName: 'America/New_York',
+      currency: 'USD',
+      instrumentType: 'INDEX',
+      regularMarketPrice: 25728.479,
+      regularMarketTime: Math.floor(new Date('2026-12-15T22:15:59Z').getTime() / 1000),
+    },
+    timestamp: [
+      Math.floor(new Date('2026-12-14T14:30:00Z').getTime() / 1000),
+      Math.floor(new Date('2026-12-15T14:30:00Z').getTime() / 1000),
+    ],
+    indicators: {
+      quote: [
+        {
+          open: [26348.99, 26196.82],
+          high: [26700.72, 26245.02],
+          low: [25947.61, 25725.86],
+          close: [25951.63, null],
+          volume: [8671120000, 1553178000],
+        },
+      ],
+    },
+  };
+  const parsedD = parseDailyResult(mockDaily, 'INDEX');
+  assert.equal(parsedD.bars.length, 2);
+  assert.equal(parsedD.bars[1].date, '2026-12-15');
+  assert.equal(parsedD.bars[1].close, 25728.479);
+
+  // Simulate Yahoo intraday phantom zero-range 16:00 ET settlement print
+  const mockIntra = {
+    timestamp: [
+      Math.floor(new Date('2026-12-15T20:30:00Z').getTime() / 1000), // 15:30 ET
+      Math.floor(new Date('2026-12-15T21:00:00Z').getTime() / 1000), // 16:00 ET flat print
+    ],
+    indicators: {
+      quote: [
+        {
+          open: [25907.2, 25728.5],
+          high: [25945.3, 25728.5],
+          low: [25728.2, 25728.5],
+          close: [25728.2, 25728.5],
+          volume: [0, 0],
+        },
+      ],
+    },
+  };
+  const parsedI = parseIntradayResult(mockIntra);
+  assert.equal(parsedI.bars.length, 1);
+  assert.equal(parsedI.bars[0].timeET, '15:30');
+  assert.equal(parsedI.bars[0].close, 25728.5);
 });
