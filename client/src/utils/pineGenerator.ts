@@ -215,9 +215,11 @@ const string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
 bool   i_mergeZones = input.bool(true,  "Yakın Çizgileri Tek Alan (Bölge) Yap", group=GRP_FILT)
 float  i_zoneGapPct = input.float(0.15, "Bölge Birleştirme Eşiği (%)", minval=0.02, maxval=1.00, step=0.01, group=GRP_FILT, tooltip="Birbirine bu yüzde içindeki yakın çizgileri tek yarı-şeffaf kutu yapar (%0.15 ≈ NQ 39p / SPX 10p / NVDA $0.19).")
 float  i_maxZonePct = input.float(0.25, "Maksimum Kutu Genişliği (%)", minval=0.05, maxval=1.50, step=0.05, group=GRP_FILT, tooltip="Zincirleme dev kutu oluşmaması için tek bölgenin üst sınır genişliği.")
-bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca PDH/PDL, PWH/PWL, PWC, Haftalık EM, alınmamış Swing H/L veya HTF FVG ile çakışan SuperFib çizgi/bölgelerini gösterir.")
-float  i_poiTolPct  = input.float(0.10, "POI Çakışma Toleransı (%)", minval=0.02, maxval=0.50, step=0.02, group=GRP_FILT)
-bool   i_poiPDHL    = input.bool(true,  "POI: PDH / PDL & PWH / PWL", group=GRP_FILT)
+bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca alınmamış PDH/PDL, PWH/PWL, PWC, Haftalık EM, alınmamış Swing H/L veya açık HTF FVG ile çakışan SuperFib çizgi/bölgelerini gösterir.")
+float  i_poiTolPct  = input.float(0.10, "Nokta POI Toleransı (% · PWC/EM/PDH/Swing)", minval=0.02, maxval=0.50, step=0.02, group=GRP_FILT, tooltip="Tek fiyatlı POI'ler (PWC, EM, PDH/PDL, Swing) için tolerans. HTF FVG'lerde ekstra tolerans eklenmez, doğrudan gerçek kesişim aranır.")
+string i_fvgMit     = input.string("Yarı Dolum (%50 CE)", "FVG Alınmış Sayılma Kuralı", options=["İlk Temas (Hiç Dokunulmamış)", "Yarı Dolum (%50 CE)", "Tam Dolum (Bütünüyle Kapanan)"], group=GRP_FILT, tooltip="Fiyat FVG'yi bu seviyeye kadar doldurduğunda FVG alınmış (mitigated) sayılır ve POI havuzundan otomatik silinir.")
+bool   i_drawPoiRef = input.bool(false, "Aktif Alınmamış PDH/L & FVG'leri Göster (Doğrulama)", group=GRP_FILT, tooltip="Açıldığında indikatörün çakışma saydığı alınmamış PDH/PDL, PWH/PWL çizgilerini ve açık HTF FVG kutularını soluk şekilde grafikte gösterir.")
+bool   i_poiPDHL    = input.bool(true,  "POI: Alınmamış PDH / PDL & PWH / PWL", group=GRP_FILT)
 bool   i_poiEM      = input.bool(true,  "POI: Haftalık EM Çakışması (±0.5 / ±1 / ±1.5 / ±2)", group=GRP_FILT, tooltip="Grafiğe EM çizgisi çizmez; sadece EM seviyelerine denk gelen SuperFib'leri işaretler.")
 bool   i_poiSwing   = input.bool(true,  "POI: Alınmamış (Unswept) Swing H/L", group=GRP_FILT)
 bool   i_fvg15m     = input.bool(true,  "POI: 15dk FVG (min %0.06)", group=GRP_FILT, tooltip="1dk/5dk küçük FVG gürültüleri alınmaz; en düşük 15dk ve üzeri anlamlı FVG'ler izlenir.")
@@ -283,33 +285,53 @@ float effPwc = i_pwcVal > 0.0 ? i_pwcVal : autoPwc
 float effEm  = i_emPts  > 0.0 ? i_emPts  : autoEm
 
 // ============================================================================
-// HAFİF GERÇEK ZAMANLI POI İZLEYİCİ (0 request.security · O(1) bellek)
+// HAFİF GERÇEK ZAMANLI POI İZLEYİCİ (0 request.security · Sadece ALINMAMIŞ POI'ler)
 // ============================================================================
-var float curDayH = na
-var float curDayL = na
-var float pdh     = na
-var float pdl     = na
+var float curDayH  = na
+var float curDayL  = na
+var float pdh      = na
+var float pdl      = na
+var bool  pdhTaken = false
+var bool  pdlTaken = false
 if timeframe.change("D")
-    pdh := curDayH
-    pdl := curDayL
-    curDayH := high
-    curDayL := low
+    pdh      := curDayH
+    pdl      := curDayL
+    pdhTaken := false
+    pdlTaken := false
+    curDayH  := high
+    curDayL  := low
 else
-    curDayH := na(curDayH) ? high : math.max(curDayH, high)
-    curDayL := na(curDayL) ? low  : math.min(curDayL, low)
+    curDayH  := na(curDayH) ? high : math.max(curDayH, high)
+    curDayL  := na(curDayL) ? low  : math.min(curDayL, low)
+if not na(pdh) and high >= pdh
+    pdhTaken := true
+if not na(pdl) and low <= pdl
+    pdlTaken := true
+float livePdh = pdhTaken ? na : pdh
+float livePdl = pdlTaken ? na : pdl
 
-var float curWkH = na
-var float curWkL = na
-var float pwh    = na
-var float pwl    = na
+var float curWkH   = na
+var float curWkL   = na
+var float pwh      = na
+var float pwl      = na
+var bool  pwhTaken = false
+var bool  pwlTaken = false
 if timeframe.change("W")
-    pwh := curWkH
-    pwl := curWkL
-    curWkH := high
-    curWkL := low
+    pwh      := curWkH
+    pwl      := curWkL
+    pwhTaken := false
+    pwlTaken := false
+    curWkH   := high
+    curWkL   := low
 else
-    curWkH := na(curWkH) ? high : math.max(curWkH, high)
-    curWkL := na(curWkL) ? low  : math.min(curWkL, low)
+    curWkH   := na(curWkH) ? high : math.max(curWkH, high)
+    curWkL   := na(curWkL) ? low  : math.min(curWkL, low)
+if not na(pwh) and high >= pwh
+    pwhTaken := true
+if not na(pwl) and low <= pwl
+    pwlTaken := true
+float livePwh = pwhTaken ? na : pwh
+float livePwl = pwlTaken ? na : pwl
 
 // Alınmamış (Unswept) Swing High / Low POI havuzu (kırılan/alınan eski tepeler otomatik silinir!)
 var array<float> swingHs = array.new<float>()
@@ -348,10 +370,12 @@ if not na(pivLo)
         if array.size(swingLs) > 20
             array.shift(swingLs)
 
-// Açık (Kapanmamış) HTF FVG havuzları: SADECE 15dk / 1S / 4S / 1G (1dk/5dk gürültüsü YOK!)
+// Açık (Alınmamış / Unmitigated) HTF FVG havuzları: SADECE 15dk / 1S / 4S / 1G
+// Yönlü (+1 Bullish / -1 Bearish) takip edilir; gap ile üstünden atlansa veya hemen sonraki mumda dolsa bile anında silinir!
 int chartSec = timeframe.in_seconds()
+int fvgMitMode = i_fvgMit == "İlk Temas (Hiç Dokunulmamış)" ? 0 : i_fvgMit == "Tam Dolum (Bütünüyle Kapanan)" ? 2 : 1
 
-f_track_htf_fvg(simple string tfStr, simple float minGapPct, array<float> loArr, array<float> hiArr) =>
+f_track_htf_fvg(simple string tfStr, simple float minGapPct, int mitMode, array<float> loArr, array<float> hiArr, array<int> dirArr) =>
     var float cH = na
     var float cL = na
     var float p1H = na
@@ -361,24 +385,20 @@ f_track_htf_fvg(simple string tfStr, simple float minGapPct, array<float> loArr,
     bool tfChg   = timeframe.change(tfStr)
     bool tfValid = timeframe.in_seconds(tfStr) >= chartSec
     if tfValid
-        int fi = array.size(loArr) - 1
-        while fi >= 0
-            float fmid = (array.get(loArr, fi) + array.get(hiArr, fi)) * 0.5
-            if low <= fmid and high >= fmid
-                array.remove(loArr, fi)
-                array.remove(hiArr, fi)
-            fi -= 1
         if tfChg
             if not na(cH) and not na(p2H)
                 if cL > p2H and (cL - p2H) / math.max(cL, 1.0) * 100.0 >= minGapPct
                     array.push(loArr, p2H)
                     array.push(hiArr, cL)
+                    array.push(dirArr, 1)
                 else if cH < p2L and (p2L - cH) / math.max(p2L, 1.0) * 100.0 >= minGapPct
                     array.push(loArr, cH)
                     array.push(hiArr, p2L)
+                    array.push(dirArr, -1)
                 if array.size(loArr) > 12
                     array.shift(loArr)
                     array.shift(hiArr)
+                    array.shift(dirArr)
             p2H := p1H
             p2L := p1L
             p1H := cH
@@ -388,21 +408,37 @@ f_track_htf_fvg(simple string tfStr, simple float minGapPct, array<float> loArr,
         else
             cH := na(cH) ? high : math.max(cH, high)
             cL := na(cL) ? low  : math.min(cL, low)
+        int fi = array.size(loArr) - 1
+        while fi >= 0
+            float fLoV = array.get(loArr, fi)
+            float fHiV = array.get(hiArr, fi)
+            int   fDir = array.get(dirArr, fi)
+            float fMid = (fLoV + fHiV) * 0.5
+            bool  gone = mitMode == 0 ? (fDir == 1 ? low < fHiV : high > fLoV) : mitMode == 2 ? (fDir == 1 ? low <= fLoV : high >= fHiV) : (fDir == 1 ? low <= fMid : high >= fMid)
+            if gone
+                array.remove(loArr, fi)
+                array.remove(hiArr, fi)
+                array.remove(dirArr, fi)
+            fi -= 1
     true
 
-var array<float> f15Lo = array.new<float>()
-var array<float> f15Hi = array.new<float>()
-var array<float> f60Lo = array.new<float>()
-var array<float> f60Hi = array.new<float>()
-var array<float> f240Lo = array.new<float>()
-var array<float> f240Hi = array.new<float>()
-var array<float> fDLo = array.new<float>()
-var array<float> fDHi = array.new<float>()
+var array<float> f15Lo  = array.new<float>()
+var array<float> f15Hi  = array.new<float>()
+var array<int>   f15Dir = array.new<int>()
+var array<float> f60Lo  = array.new<float>()
+var array<float> f60Hi  = array.new<float>()
+var array<int>   f60Dir = array.new<int>()
+var array<float> f240Lo  = array.new<float>()
+var array<float> f240Hi  = array.new<float>()
+var array<int>   f240Dir = array.new<int>()
+var array<float> fDLo  = array.new<float>()
+var array<float> fDHi  = array.new<float>()
+var array<int>   fDDir = array.new<int>()
 
-f_track_htf_fvg("15",  0.06, f15Lo,  f15Hi)
-f_track_htf_fvg("60",  0.08, f60Lo,  f60Hi)
-f_track_htf_fvg("240", 0.10, f240Lo, f240Hi)
-f_track_htf_fvg("D",   0.12, fDLo,   fDHi)
+f_track_htf_fvg("15",  0.06, fvgMitMode, f15Lo,  f15Hi,  f15Dir)
+f_track_htf_fvg("60",  0.08, fvgMitMode, f60Lo,  f60Hi,  f60Dir)
+f_track_htf_fvg("240", 0.10, fvgMitMode, f240Lo, f240Hi, f240Dir)
+f_track_htf_fvg("D",   0.12, fvgMitMode, fDLo,   fDHi,   fDDir)
 
 // ============================================================================
 // ÇİZİM & POI EŞLEŞTİRME YARDIMCILARI
@@ -411,6 +447,7 @@ var array<line>  drawnLines  = array.new<line>()
 var array<box>   drawnBoxes  = array.new<box>()
 var array<label> drawnLabels = array.new<label>()
 var int lastBar = -1
+var string lastPoiSig = ""
 
 string lblSize = i_lblSize == "Çok Küçük" ? size.tiny : i_lblSize == "Normal" ? size.normal : size.small
 bool   isPill  = i_lblStyle == "Sade Kapsül"
@@ -483,13 +520,16 @@ f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useEM, bool u
         if not na(vPwl) and vPwl >= loT and vPwl <= hiT
             hit := hit == "" ? "PWL" : hit + "+PWL"
     string fvgTag = ""
-    if u1d and f_fvg_overlaps(loD, hiD, loT, hiT)
+    float fvgBuf = mid * 0.01 / 100.0
+    float fLoChk = zLo - fvgBuf
+    float fHiChk = zHi + fvgBuf
+    if u1d and f_fvg_overlaps(loD, hiD, fLoChk, fHiChk)
         fvgTag := "1G FVG"
-    else if u4h and f_fvg_overlaps(lo240, hi240, loT, hiT)
+    else if u4h and f_fvg_overlaps(lo240, hi240, fLoChk, fHiChk)
         fvgTag := "4S FVG"
-    else if u1h and f_fvg_overlaps(lo60, hi60, loT, hiT)
+    else if u1h and f_fvg_overlaps(lo60, hi60, fLoChk, fHiChk)
         fvgTag := "1S FVG"
-    else if u15 and f_fvg_overlaps(lo15, hi15, loT, hiT)
+    else if u15 and f_fvg_overlaps(lo15, hi15, fLoChk, fHiChk)
         fvgTag := "15dk FVG"
     if fvgTag != ""
         hit := hit == "" ? fvgTag : hit + "+" + fvgTag
@@ -547,13 +587,28 @@ f_draw_wt_zone(array<box> bxs, array<line> lns, array<label> lbs, float zLo, flo
     label lb = label.new(x=xEnd, y=mid, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz)
     array.push(lbs, lb)
 
+f_draw_fvg_refs(array<box> bxs, array<label> lbs, array<float> fLo, array<float> fHi, string tfLbl, color col, float bandPct, int xEnd) =>
+    int fn = array.size(fLo)
+    if fn > 0
+        for fi = 0 to fn - 1
+            float vLo = array.get(fLo, fi)
+            float vHi = array.get(fHi, fi)
+            float vMd = (vLo + vHi) * 0.5
+            if math.abs(vMd - close) / math.max(close, 1.0) * 100.0 <= bandPct
+                box rbx = box.new(left=math.max(0, bar_index - 12), top=vHi, right=xEnd, bottom=vLo, xloc=xloc.bar_index, border_color=color.new(col, 45), border_style=line.style_dotted, border_width=1, bgcolor=color.new(col, 90))
+                label rlb = label.new(x=math.max(0, bar_index - 12), y=vHi, text=tfLbl + " (" + str.tostring(vLo, "#.0") + "–" + str.tostring(vHi, "#.0") + ")", xloc=xloc.bar_index, yloc=yloc.price, color=color.new(color.white, 100), textcolor=col, style=label.style_label_lower_left, size=size.tiny)
+                array.push(bxs, rbx)
+                array.push(lbs, rlb)
+
 // ============================================================================
 // ÇİZİM TETİKLEYİCİSİ (Bağımsız kısa if blokları · CE10205 yok · 0 Kasma)
 // ============================================================================
-bool doRedraw = barstate.islast and bar_index != lastBar
+string curPoiSig = str.tostring(pdhTaken) + str.tostring(pdlTaken) + str.tostring(pwhTaken) + str.tostring(pwlTaken) + str.tostring(array.size(f15Lo)) + ":" + str.tostring(array.size(f60Lo)) + ":" + str.tostring(array.size(f240Lo)) + ":" + str.tostring(array.size(fDLo)) + ":" + str.tostring(array.size(swingHs)) + ":" + str.tostring(array.size(swingLs))
+bool doRedraw = barstate.islast and (bar_index != lastBar or curPoiSig != lastPoiSig)
 
 if doRedraw
-    lastBar := bar_index
+    lastBar    := bar_index
+    lastPoiSig := curPoiSig
     for ln in drawnLines
         line.delete(ln)
     array.clear(drawnLines)
@@ -589,7 +644,7 @@ if doRedraw and i_weightMode
             float zHi = array.get(wHi, wi)
             int   zRk = array.get(wRk, wi)
             string zTg = array.get(wTg, wi)
-            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
+            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, livePdh, livePdl, livePwh, livePwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
             bool shouldDraw = not i_poiOnly or poiHit != ""
             if shouldDraw
                 string suffix = poiHit != "" ? "  [" + poiHit + "]" : ""
@@ -637,7 +692,7 @@ if doRedraw and not i_weightMode
                         merging := false
                 else
                     merging := false
-        string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
+        string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, livePdh, livePdl, livePwh, livePwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
         bool shouldDraw = not i_poiOnly or poiHit != "" or zPl == 3
         if shouldDraw
             color  col    = zPl == 3 ? i_colDW : zPl == 2 ? i_colW : i_colD
@@ -652,6 +707,25 @@ if doRedraw and not i_weightMode
 
 if doRedraw and i_showPWC and activeSym != "" and effPwc > 0.0 and math.abs(effPwc - close) / math.max(close, 1.0) * 100.0 <= math.max(i_bandPct * 2.0, 20.0)
     f_draw_line(drawnLines, drawnLabels, effPwc, "PWC (" + activeShort + ")  " + str.tostring(effPwc, "#.00"), i_colPWC, 1, line.style_dashed, rightX, isPill, lblSize)
+
+if doRedraw and i_drawPoiRef
+    color poiCol = color.rgb(15, 118, 110)
+    if i_poiPDHL and not na(livePdh) and math.abs(livePdh - close) / math.max(close, 1.0) * 100.0 <= i_bandPct
+        f_draw_line(drawnLines, drawnLabels, livePdh, "PDH " + str.tostring(livePdh, "#.00"), poiCol, 1, line.style_dotted, rightX, false, size.tiny)
+    if i_poiPDHL and not na(livePdl) and math.abs(livePdl - close) / math.max(close, 1.0) * 100.0 <= i_bandPct
+        f_draw_line(drawnLines, drawnLabels, livePdl, "PDL " + str.tostring(livePdl, "#.00"), poiCol, 1, line.style_dotted, rightX, false, size.tiny)
+    if i_poiPDHL and not na(livePwh) and math.abs(livePwh - close) / math.max(close, 1.0) * 100.0 <= i_bandPct
+        f_draw_line(drawnLines, drawnLabels, livePwh, "PWH " + str.tostring(livePwh, "#.00"), poiCol, 1, line.style_dotted, rightX, false, size.tiny)
+    if i_poiPDHL and not na(livePwl) and math.abs(livePwl - close) / math.max(close, 1.0) * 100.0 <= i_bandPct
+        f_draw_line(drawnLines, drawnLabels, livePwl, "PWL " + str.tostring(livePwl, "#.00"), poiCol, 1, line.style_dotted, rightX, false, size.tiny)
+    if i_fvg1d
+        f_draw_fvg_refs(drawnBoxes, drawnLabels, fDLo, fDHi, "1G FVG", poiCol, i_bandPct, rightX)
+    if i_fvg4h
+        f_draw_fvg_refs(drawnBoxes, drawnLabels, f240Lo, f240Hi, "4S FVG", poiCol, i_bandPct, rightX)
+    if i_fvg1h
+        f_draw_fvg_refs(drawnBoxes, drawnLabels, f60Lo, f60Hi, "1S FVG", poiCol, i_bandPct, rightX)
+    if i_fvg15m
+        f_draw_fvg_refs(drawnBoxes, drawnLabels, f15Lo, f15Hi, "15dk FVG", poiCol, i_bandPct, rightX)
 `;
 }
 
