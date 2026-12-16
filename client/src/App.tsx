@@ -45,11 +45,12 @@ import { BacktestView } from './components/BacktestView';
 import { MethodologyView } from './components/MethodologyView';
 
 const SYMBOL_OPTIONS = [
-  { symbol: 'NQ=F', name: 'Nasdaq 100 Futures', mono: 'N', meta: 'CME Globex · USD' },
-  { symbol: 'ES=F', name: 'S&P 500 Futures', mono: 'E', meta: 'CME Globex · USD' },
+  { symbol: '^NDX', name: 'Nasdaq 100 Spot (NDX · US Tech 100)', mono: 'ND', meta: 'NASDAQ Cash · Rolloversız' },
+  { symbol: 'NQ=F', name: 'Nasdaq 100 Futures (NQ1!)', mono: 'NQ', meta: 'CME Globex · Vadeli' },
+  { symbol: '^GSPC', name: 'S&P 500 Index (SPX · US 500)', mono: 'SP', meta: 'S&P / NYSE · Rolloversız' },
+  { symbol: 'ES=F', name: 'S&P 500 Futures (ES1!)', mono: 'ES', meta: 'CME Globex · Vadeli' },
   { symbol: 'NVDA', name: 'NVIDIA Corporation', mono: 'NV', meta: 'NASDAQ · USD' },
   { symbol: 'TSLA', name: 'Tesla, Inc.', mono: 'TS', meta: 'NASDAQ · USD' },
-  { symbol: '^GSPC', name: 'S&P 500 Index (SPX)', mono: 'SP', meta: 'S&P / NYSE · USD' },
   { symbol: 'QQQ', name: 'Invesco QQQ Trust', mono: 'Q', meta: 'NASDAQ ETF · USD' },
   { symbol: 'SMH', name: 'VanEck Semiconductor ETF', mono: 'SM', meta: 'NASDAQ ETF · USD' },
 ];

@@ -15,6 +15,7 @@
 
 export const EM_WEEK_SYMBOL_MAP = {
   'NQ=F': 'NDX',
+  '^NDX': 'NDX',
   'ES=F': 'SPX',
   '^GSPC': 'SPX',
   QQQ: 'QQQ',

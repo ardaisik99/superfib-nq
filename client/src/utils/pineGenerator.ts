@@ -198,13 +198,13 @@ export function generateMultiSymbolPineScript(
 indicator("SuperFib ALL-IN-ONE — ${modeLabel} + Ağırlık (${asOfDate})", shorttitle="TT SuperFib ALL", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
 
 // ============================================================================
-// HEPSİ BİR ARADA ÇOKLU ENSTRÜMAN İNDİKATÖRÜ — PINE SCRIPT v6 (7 Enstrüman)
-// Desteklenenler: NQ=F (US Tech 100/NQ1!), ES=F (ES1!), SPX (US 500), NVDA, TSLA, QQQ, SMH
+// HEPSİ BİR ARADA ÇOKLU ENSTRÜMAN İNDİKATÖRÜ — PINE SCRIPT v6 (8 Enstrüman)
+// Spot (Rolloversız): NDX (US Tech 100/NAS100), SPX (US 500) · Vadeli: NQ1!, ES1! · Hisse: NVDA, TSLA, QQQ, SMH
 // Mod 1 (Varsayılan): ${modeLabel} (${totalCount} Seviye) · Mod 2 (Ayarlardan Açılır): Ağırlık Modu (${totalWtCount} Sarı Bölge)
 // Kaynak: superfib-nq.vercel.app (${asOfDate}) · request.security YOK · 0 Kasma
 // ============================================================================
 const string GRP_SYM  = "0. Enstrüman & Çalışma Modu"
-string i_symMode    = input.string("Otomatik (Grafik Sembolü)", "Enstrüman Seçimi", options=["Otomatik (Grafik Sembolü)", "NQ=F", "ES=F", "SPX (^GSPC)", "NVDA", "TSLA", "QQQ", "SMH"], group=GRP_SYM, tooltip="Otomatik modda hangi grafiği açarsan (NQ/US Tech 100, ES, SPX/US 500, NVDA, TSLA, QQQ, SMH) onun SuperFib + PWC + EM verilerini anında yükler.")
+string i_symMode    = input.string("Otomatik (Grafik Sembolü)", "Enstrüman Seçimi", options=["Otomatik (Grafik Sembolü)", "NDX (^NDX · US Tech 100)", "NQ=F (CME NQ1!)", "SPX (^GSPC · US 500)", "ES=F (CME ES1!)", "NVDA", "TSLA", "QQQ", "SMH"], group=GRP_SYM, tooltip="Otomatik modda US Tech 100/NDX/NAS100 açarsan rolloversız Spot NDX verilerini, CME NQ1! açarsan vadeli NQ=F verilerini anında yükler.")
 bool   i_weightMode = input.bool(${defaultWeightMode}, "Ağırlık Modu (Sarı Geniş Bölgeler)", group=GRP_SYM, tooltip="Açıldığında sitemizdeki Ağırlıklı SuperFib (1-2-3 zaman dilimi ağırlıklı) geniş sarı bölgeleri gösterir. Kapalıyken klasik TT Modu çalışır.")
 int    i_wtTopN     = input.int(12, "Ağırlık Modu: Gösterilecek Bölge Sayısı", minval=3, maxval=24, step=1, group=GRP_SYM, tooltip="Sitedeki 'Yakın Top 12' mantığıyla fiyata yakın en güçlü N geniş sarı bölgeyi çizer.")
 bool   i_wtCenterLn = input.bool(true, "Ağırlık Modu: Bölge Orta Çizgisi", group=GRP_SYM, tooltip="Geniş sarı kutunun tam ortasından ince kesikli merkez çizgisi geçirir.")
@@ -249,7 +249,7 @@ color  i_colPWC    = input.color(color.rgb(217, 119, 6), "Amber (PWC)", group=GR
 f_detect_symbol(string userChoice) =>
     string res = ""
     if userChoice != "Otomatik (Grafik Sembolü)"
-        res := userChoice == "SPX (^GSPC)" ? "^GSPC" : userChoice
+        res := userChoice == "NDX (^NDX · US Tech 100)" ? "^NDX" : userChoice == "NQ=F (CME NQ1!)" ? "NQ=F" : userChoice == "SPX (^GSPC · US 500)" ? "^GSPC" : userChoice == "ES=F (CME ES1!)" ? "ES=F" : userChoice
     else
         string tk = str.upper(syminfo.ticker)
         string ds = str.upper(syminfo.description)
@@ -261,19 +261,21 @@ f_detect_symbol(string userChoice) =>
             res := "QQQ"
         else if str.contains(tk, "SMH")
             res := "SMH"
-        else if str.contains(tk, "SPX") or str.contains(tk, "GSPC") or str.contains(tk, "US500") or str.contains(tk, "USA500") or str.contains(tk, "SP500") or str.contains(ds, "US 500") or str.contains(ds, "S&P 500 INDEX") or str.contains(ds, "WALL STREET 500")
-            res := "^GSPC"
         else if str.contains(tk, "ES1") or str.contains(tk, "ES2") or str.contains(tk, "MES") or tk == "ES" or str.startswith(tk, "ESH") or str.startswith(tk, "ESM") or str.startswith(tk, "ESU") or str.startswith(tk, "ESZ") or str.contains(ds, "E-MINI S&P") or str.contains(ds, "MICRO E-MINI S&P")
             res := "ES=F"
-        else if str.contains(tk, "NQ") or str.contains(tk, "NDX") or str.contains(tk, "NAS100") or str.contains(tk, "US100") or str.contains(tk, "USTEC") or str.contains(tk, "NSX") or str.contains(tk, "TECH100") or str.contains(ds, "US TECH 100") or str.contains(ds, "TECH 100") or str.contains(ds, "NASDAQ")
+        else if str.contains(tk, "SPX") or str.contains(tk, "GSPC") or str.contains(tk, "US500") or str.contains(tk, "USA500") or str.contains(tk, "SP500") or str.contains(ds, "US 500") or str.contains(ds, "S&P 500") or str.contains(ds, "WALL STREET 500")
+            res := "^GSPC"
+        else if str.contains(tk, "NQ1") or str.contains(tk, "NQ2") or str.contains(tk, "MNQ") or tk == "NQ" or str.startswith(tk, "NQH") or str.startswith(tk, "NQM") or str.startswith(tk, "NQU") or str.startswith(tk, "NQZ") or str.contains(ds, "E-MINI NASDAQ") or str.contains(ds, "MICRO E-MINI NASDAQ")
             res := "NQ=F"
+        else if str.contains(tk, "NDX") or str.contains(tk, "NAS100") or str.contains(tk, "US100") or str.contains(tk, "USTEC") or str.contains(tk, "NSX") or str.contains(tk, "TECH100") or str.contains(ds, "US TECH 100") or str.contains(ds, "TECH 100") or str.contains(ds, "NASDAQ")
+            res := "^NDX"
     res
 
 string activeSym = f_detect_symbol(i_symMode)
-string activeShort = activeSym == "NQ=F" ? "NQ" : activeSym == "ES=F" ? "ES" : activeSym == "^GSPC" ? "SPX" : activeSym
+string activeShort = activeSym == "^NDX" ? "NDX" : activeSym == "NQ=F" ? "NQ" : activeSym == "ES=F" ? "ES" : activeSym == "^GSPC" ? "SPX" : activeSym
 
-float autoPwc = activeSym == "NQ=F" ? ${pwcOf('NQ=F')} : activeSym == "ES=F" ? ${pwcOf('ES=F')} : activeSym == "^GSPC" ? ${pwcOf('^GSPC')} : activeSym == "NVDA" ? ${pwcOf('NVDA')} : activeSym == "TSLA" ? ${pwcOf('TSLA')} : activeSym == "QQQ" ? ${pwcOf('QQQ')} : activeSym == "SMH" ? ${pwcOf('SMH')} : 0.0
-float autoEm  = activeSym == "NQ=F" ? ${emOf('NQ=F')}  : activeSym == "ES=F" ? ${emOf('ES=F')}  : activeSym == "^GSPC" ? ${emOf('^GSPC')}  : activeSym == "NVDA" ? ${emOf('NVDA')}  : activeSym == "TSLA" ? ${emOf('TSLA')}  : activeSym == "QQQ" ? ${emOf('QQQ')}  : activeSym == "SMH" ? ${emOf('SMH')}  : 0.0
+float autoPwc = activeSym == "^NDX" ? ${pwcOf('^NDX')} : activeSym == "NQ=F" ? ${pwcOf('NQ=F')} : activeSym == "ES=F" ? ${pwcOf('ES=F')} : activeSym == "^GSPC" ? ${pwcOf('^GSPC')} : activeSym == "NVDA" ? ${pwcOf('NVDA')} : activeSym == "TSLA" ? ${pwcOf('TSLA')} : activeSym == "QQQ" ? ${pwcOf('QQQ')} : activeSym == "SMH" ? ${pwcOf('SMH')} : 0.0
+float autoEm  = activeSym == "^NDX" ? ${emOf('^NDX')}  : activeSym == "NQ=F" ? ${emOf('NQ=F')}  : activeSym == "ES=F" ? ${emOf('ES=F')}  : activeSym == "^GSPC" ? ${emOf('^GSPC')}  : activeSym == "NVDA" ? ${emOf('NVDA')}  : activeSym == "TSLA" ? ${emOf('TSLA')}  : activeSym == "QQQ" ? ${emOf('QQQ')}  : activeSym == "SMH" ? ${emOf('SMH')}  : 0.0
 
 float effPwc = i_pwcVal > 0.0 ? i_pwcVal : autoPwc
 float effEm  = i_emPts  > 0.0 ? i_emPts  : autoEm

@@ -853,7 +853,7 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
             className={`ghost-btn ${pineCopied ? 'active' : ''}`}
             onClick={handleCopyPineScript}
             disabled={pineLoading}
-            title="Sitedeki tüm 7 enstrüman (NQ, ES, SPX, NVDA, TSLA, QQQ, SMH) + Ayarlardan açılabilen Ağırlık Modu (Sarı Geniş Bölgeler) dahil tek TradingView Pine Script v6 kodunu kopyala"
+            title="Sitedeki tüm 8 enstrüman (NDX Spot/US Tech 100, NQ1!, SPX/US 500, ES1!, NVDA, TSLA, QQQ, SMH) + Ayarlardan açılabilen Ağırlık Modu dahil tek TradingView Pine Script v6 kodunu kopyala"
             style={pineCopied ? { color: '#089981', background: '#ecfdf5' } : undefined}
           >
             {pineLoading ? (

@@ -21,6 +21,7 @@ const MONTH_MAP = {
 
 export const OPTIONCHARTS_SYMBOL_MAP = {
   'NQ=F': { ocSymbol: '^NDX', usePctScaling: true, label: '^NDX Opsiyon Zinciri' },
+  '^NDX': { ocSymbol: '^NDX', usePctScaling: false, label: '^NDX Opsiyon Zinciri' },
   'ES=F': { ocSymbol: '^SPX', usePctScaling: true, label: '^SPX Opsiyon Zinciri' },
   '^GSPC': { ocSymbol: '^SPX', usePctScaling: false, label: '^SPX Opsiyon Zinciri' },
   QQQ: { ocSymbol: 'QQQ', usePctScaling: false, label: 'QQQ Opsiyon Zinciri' },
