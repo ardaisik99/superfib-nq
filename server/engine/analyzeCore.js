@@ -372,6 +372,7 @@ export function buildAnalyzePayload({
     minRepeatMode: query.minRepeatMode === 'manual' ? 'manual' : 'auto',
     manualMinRepeat: parseNum(query.manualMinRepeat, 3),
     maxDistancePct: parseNum(query.maxDistancePct, 18),
+    inputTick: inst.symbol === '^NDX' ? 0.25 : null,
   });
 
   const volBarsClean = volSeries ? normalizeDailyBars(volSeries.bars, 'INDEX', now).all : [];

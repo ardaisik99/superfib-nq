@@ -605,3 +605,44 @@ test('13. TT Vercel exact weighted preset (46 ratios) & calendar multi-window 3x
   assert.equal(stacked.find((b) => b.id === 'd45').recencyWeight, 2);
   assert.equal(stacked.find((b) => b.id === 'd10').recencyWeight, 3);
 });
+
+test('14. ^NDX 0.25-tick OHLC parity in TT Modu matches NQ1! lattice without altering equities', () => {
+  // Confirm exact exchange tick sizes across all 8 instruments
+  assert.equal(getInstrument('NQ=F').tickSize, 0.25);
+  assert.equal(getInstrument('^NDX').tickSize, 0.25);
+  assert.equal(getInstrument('ES=F').tickSize, 0.25);
+  assert.equal(getInstrument('^GSPC').tickSize, 0.01);
+  assert.equal(getInstrument('NVDA').tickSize, 0.01);
+  assert.equal(getInstrument('TSLA').tickSize, 0.01);
+  assert.equal(getInstrument('QQQ').tickSize, 0.01);
+  assert.equal(getInstrument('SMH').tickSize, 0.01);
+
+  // Two cash ^NDX candles whose 0.01-cent floats miss exact 0.01 match by a few cents,
+  // yet sit on the exact same 0.25 NQ1! lattice -> must match at 20400.00 when inputTick=0.25
+  const ndxWeekly = [
+    { id: '2025-W01', date: '2025-01-03', open: 20050, high: 20200.04, low: 19999.96, close: 20150, timeframe: 'W' }, // rounds to H=20200, L=20000 -> +1.00 = 20400
+    { id: '2025-W02', date: '2025-01-10', open: 20210, high: 20299.97, low: 20200.03, close: 20280, timeframe: 'W' }, // rounds to H=20300, L=20200 -> +1.00 = 20400
+  ];
+  const rawOnly = computeTTVideoMode({
+    weeklyBars: ndxWeekly,
+    allCompletedWeeklyBars: ndxWeekly,
+    refPrice: 20300,
+    startDate: '2025-01-01',
+    endDate: '2025-06-01',
+    maxDistancePct: 10,
+    inputTick: null,
+  });
+  assert.equal(rawOnly.levels.some((l) => Math.abs(l.price - 20400) < 0.01), false);
+
+  const parity = computeTTVideoMode({
+    weeklyBars: ndxWeekly,
+    allCompletedWeeklyBars: ndxWeekly,
+    refPrice: 20300,
+    startDate: '2025-01-01',
+    endDate: '2025-06-01',
+    maxDistancePct: 10,
+    inputTick: 0.25,
+  });
+  assert.equal(parity.precisionUsed.inputTick, 0.25);
+  assert.equal(parity.levels.some((l) => l.ttPool === 'W' && Math.abs(l.price - 20400) < 0.01), true);
+});

@@ -27,7 +27,7 @@ export const INSTRUMENTS = {
     type: 'INDEX',
     exchange: 'NASDAQ',
     timezone: 'America/New_York',
-    tickSize: 0.01,
+    tickSize: 0.25,
     decimals: 2,
     defaultFixedZoneWidth: 39,
     defaultCostPoints: 0.5,

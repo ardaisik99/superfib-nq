@@ -228,12 +228,20 @@ export function computeTTDailyBias(completedDailyBars = []) {
  * Exact 2-decimal (`np.round(val, 2)`) duplicate finder for a SINGLE timeframe pool (Daily, Weekly, or Monthly),
  * strictly matching `AdioAesa/superfib/check_duplicates.py` with independent candle deduplication.
  */
-function findExactAdioPool({ bars, timeframe, refPrice, minRepeat, maxDistancePct }) {
+function findExactAdioPool({ bars, timeframe, refPrice, minRepeat, maxDistancePct, inputTick = null }) {
   const bandMin = refPrice > 0 ? refPrice * (1 - (maxDistancePct + 2) / 100) : -Infinity;
   const bandMax = refPrice > 0 ? refPrice * (1 + (maxDistancePct + 2) / 100) : Infinity;
 
   const map = new Map(); // price.toFixed(2) -> projection items[]
-  for (const bar of bars) {
+  for (const rawBar of bars) {
+    const bar =
+      inputTick && inputTick > 0
+        ? {
+            ...rawBar,
+            high: Math.round(rawBar.high / inputTick) * inputTick,
+            low: Math.round(rawBar.low / inputTick) * inputTick,
+          }
+        : rawBar;
     const projs = projectAdioAesaBar(bar);
     for (const p of projs) {
       const price2 = Number(p.rawPrice.toFixed(2));
@@ -339,6 +347,7 @@ export function computeTTVideoMode({
   minRepeatMode = 'auto',
   manualMinRepeat = 3,
   maxDistancePct = 18,
+  inputTick = null, // optional OHLC tick parity for cash index (e.g. ^NDX = 0.25 to match NQ1! tick granularity)
 }) {
   const effectiveDailyBars =
     ttWindow === 'tt_video'
@@ -371,6 +380,7 @@ export function computeTTVideoMode({
     refPrice,
     minRepeat: effectiveDailyMin,
     maxDistancePct,
+    inputTick,
   });
 
   // Clean noise guard ONLY if a low-priced stock (e.g. NVDA/TSLA) generates > 140 exact 0.01 daily hits
@@ -397,6 +407,7 @@ export function computeTTVideoMode({
     refPrice,
     minRepeat: effectiveWeeklyMin,
     maxDistancePct,
+    inputTick,
   });
   if (weeklyLevels.length > 120) {
     const w3 = weeklyLevels.filter((l) => l.repeatCount >= 3);
@@ -413,6 +424,7 @@ export function computeTTVideoMode({
     refPrice,
     minRepeat: effectiveMonthlyMin,
     maxDistancePct,
+    inputTick,
   });
 
   // Pinpoint Multi-Timeframe Confluence detection (<= 0.035% ≈ ±9 NQ pts / ±2.4 SPX pts / ±$0.04 NVDA)
@@ -565,8 +577,11 @@ export function computeTTVideoMode({
     precisionUsed: {
       mode: 'exact',
       matchStep: 0.01,
-      isAdapted: false,
-      label: 'AdioAesa/superfib Birebir (0,01 · 45 Katsayı + H/L)',
+      inputTick: inputTick || null,
+      isAdapted: Boolean(inputTick),
+      label: inputTick
+        ? `AdioAesa/superfib (${inputTick} OHLC NQ1! Eşleniği · 45 Katsayı + H/L)`
+        : 'AdioAesa/superfib Birebir (0,01 · 45 Katsayı + H/L)',
     },
     effectiveRange: { startDate: effStart, endDate: effEnd },
     spanDays,
