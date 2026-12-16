@@ -172,22 +172,24 @@ export function generateMultiSymbolPineScript(
     return v !== null && v !== undefined && Number.isFinite(v) && v > 0 ? v.toFixed(2) : '0.0';
   };
 
-  const symbolBranches: string[] = [];
-  bundles.forEach((b, idx) => {
-    const items = classifyPineItems(b.levels, baseMode, b.currentPrice, b.decimals, 100);
-    const calls = formatBatchCalls(items, '            ');
-    if (calls.length === 0) return;
-    const kw = idx === 0 ? 'if' : 'else if';
-    symbolBranches.push(`        ${kw} activeSym == "${b.symbol}"\n${calls.join('\n')}`);
-  });
-
-  const weightedBranches: string[] = [];
+  const wtTopIfs: string[] = [];
   bundles.forEach((b) => {
     const wz = (b.weightedZones || []).slice(0, 24);
-    const calls = formatWeightedBatchCalls(wz, b.decimals, '            ');
+    const calls = formatWeightedBatchCalls(wz, b.decimals, '    ');
     if (calls.length === 0) return;
-    const kw = weightedBranches.length === 0 ? 'if' : 'else if';
-    weightedBranches.push(`        ${kw} activeSym == "${b.symbol}"\n${calls.join('\n')}`);
+    wtTopIfs.push(
+      `if doRedraw and i_weightMode and activeSym == "${b.symbol}"\n${calls.join('\n')}`
+    );
+  });
+
+  const ttTopIfs: string[] = [];
+  bundles.forEach((b) => {
+    const items = classifyPineItems(b.levels, baseMode, b.currentPrice, b.decimals, 100);
+    const calls = formatBatchCalls(items, '    ');
+    if (calls.length === 0) return;
+    ttTopIfs.push(
+      `if doRedraw and not i_weightMode and activeSym == "${b.symbol}"\n${calls.join('\n')}`
+    );
   });
 
   const totalCount = bundles.reduce((s, b) => s + Math.min(100, b.levels.length), 0);
@@ -323,26 +325,26 @@ while sli >= 0
         array.remove(swingLs, sli)
     sli -= 1
 
-float ph = ta.pivothigh(high, i_pivLen, i_pivLen)
-float pl = ta.pivotlow(low, i_pivLen, i_pivLen)
-if not na(ph)
+float pivHi = ta.pivothigh(high, i_pivLen, i_pivLen)
+float pivLo = ta.pivotlow(low, i_pivLen, i_pivLen)
+if not na(pivHi)
     bool phBroken = false
     for k = 0 to i_pivLen - 1
-        if high[k] > ph
+        if high[k] > pivHi
             phBroken := true
             break
     if not phBroken
-        array.push(swingHs, ph)
+        array.push(swingHs, pivHi)
         if array.size(swingHs) > 20
             array.shift(swingHs)
-if not na(pl)
+if not na(pivLo)
     bool plBroken = false
     for k = 0 to i_pivLen - 1
-        if low[k] < pl
+        if low[k] < pivLo
             plBroken := true
             break
     if not plBroken
-        array.push(swingLs, pl)
+        array.push(swingLs, pivLo)
         if array.size(swingLs) > 20
             array.shift(swingLs)
 
@@ -415,12 +417,12 @@ bool   isPill  = i_lblStyle == "Sade Kapsül"
 
 f_collect_batch(array<float> outPx, array<int> outPl, array<string> outTg, array<float> pxs, array<int> pls, array<string> tgs, float bandPct, bool sDW, bool sW, bool sD) =>
     for i = 0 to array.size(pxs) - 1
-        float px = array.get(pxs, i)
-        int   pl = array.get(pls, i)
-        bool  ok = (pl == 3 and sDW) or (pl == 2 and sW) or (pl == 1 and sD)
+        float px     = array.get(pxs, i)
+        int   poolId = array.get(pls, i)
+        bool  ok     = (poolId == 3 and sDW) or (poolId == 2 and sW) or (poolId == 1 and sD)
         if ok and math.abs(px - close) / math.max(close, 1.0) * 100.0 <= bandPct
             array.push(outPx, px)
-            array.push(outPl, pl)
+            array.push(outPl, poolId)
             array.push(outTg, array.get(tgs, i))
 
 f_collect_wt_batch(array<float> oLo, array<float> oHi, array<int> oRk, array<string> oTg, array<float> los, array<float> his, array<int> rks, array<string> tgs, float bandPct) =>
@@ -545,7 +547,12 @@ f_draw_wt_zone(array<box> bxs, array<line> lns, array<label> lbs, float zLo, flo
     label lb = label.new(x=xEnd, y=mid, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz)
     array.push(lbs, lb)
 
-if barstate.islast and bar_index != lastBar
+// ============================================================================
+// ÇİZİM TETİKLEYİCİSİ (Bağımsız kısa if blokları · CE10205 yok · 0 Kasma)
+// ============================================================================
+bool doRedraw = barstate.islast and bar_index != lastBar
+
+if doRedraw
     lastBar := bar_index
     for ln in drawnLines
         line.delete(ln)
@@ -557,100 +564,94 @@ if barstate.islast and bar_index != lastBar
         label.delete(lb)
     array.clear(drawnLabels)
 
-    int xEnd = bar_index + i_rightBars
+array<float>  wLo   = array.new<float>()
+array<float>  wHi   = array.new<float>()
+array<int>    wRk   = array.new<int>()
+array<string> wTg   = array.new<string>()
+array<float>  allPx = array.new<float>()
+array<int>    allPl = array.new<int>()
+array<string> allTg = array.new<string>()
 
-    if i_weightMode
-        array<float>  wLo = array.new<float>()
-        array<float>  wHi = array.new<float>()
-        array<int>    wRk = array.new<int>()
-        array<string> wTg = array.new<string>()
+${wtTopIfs.join('\n')}
 
-${weightedBranches.length > 0 ? weightedBranches.join('\n') : '        // Ağırlık bölgesi verisi yok'}
+${ttTopIfs.join('\n')}
 
-        int wn = array.size(wLo)
-        int drawnWt = 0
-        if wn > 0
-            for wi = 0 to wn - 1
-                if drawnWt >= i_wtTopN
-                    break
-                float zLo = array.get(wLo, wi)
-                float zHi = array.get(wHi, wi)
-                int   zRk = array.get(wRk, wi)
-                string zTg = array.get(wTg, wi)
-                string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
-                bool shouldDraw = not i_poiOnly or poiHit != ""
-                if shouldDraw
-                    string suffix = poiHit != "" ? "  [" + poiHit + "]" : ""
-                    f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, zLo, zHi, zTg + suffix, i_colWt, zRk, poiHit != "", i_wtCenterLn, xEnd, isPill, lblSize)
-                    drawnWt += 1
-    else
-        array<float>  allPx = array.new<float>()
-        array<int>    allPl = array.new<int>()
-        array<string> allTg = array.new<string>()
+int rightX = bar_index + i_rightBars
 
-${symbolBranches.join('\n')}
+if doRedraw and i_weightMode
+    int wn = array.size(wLo)
+    int drawnWt = 0
+    if wn > 0
+        for wi = 0 to wn - 1
+            if drawnWt >= i_wtTopN
+                break
+            float zLo = array.get(wLo, wi)
+            float zHi = array.get(wHi, wi)
+            int   zRk = array.get(wRk, wi)
+            string zTg = array.get(wTg, wi)
+            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
+            bool shouldDraw = not i_poiOnly or poiHit != ""
+            if shouldDraw
+                string suffix = poiHit != "" ? "  [" + poiHit + "]" : ""
+                f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, zLo, zHi, zTg + suffix, i_colWt, zRk, poiHit != "", i_wtCenterLn, rightX, isPill, lblSize)
+                drawnWt += 1
 
-        int n = array.size(allPx)
-        if n > 0
-            if n >= 2
-                for i = 0 to n - 2
-                    int minIdx = i
-                    for j = i + 1 to n - 1
-                        if array.get(allPx, j) < array.get(allPx, minIdx)
-                            minIdx := j
-                    if minIdx != i
-                        float tmpP = array.get(allPx, i)
-                        int   tmpG = array.get(allPl, i)
-                        string tmpT = array.get(allTg, i)
-                        array.set(allPx, i, array.get(allPx, minIdx))
-                        array.set(allPl, i, array.get(allPl, minIdx))
-                        array.set(allTg, i, array.get(allTg, minIdx))
-                        array.set(allPx, minIdx, tmpP)
-                        array.set(allPl, minIdx, tmpG)
-                        array.set(allTg, minIdx, tmpT)
-
-            int idx = 0
-            while idx < n
-                float zLo = array.get(allPx, idx)
-                float zHi = zLo
-                int   zPl = array.get(allPl, idx)
-                string zTg = array.get(allTg, idx)
-                int   zCnt = 1
-
-                if i_mergeZones
-                    bool merging = true
-                    while merging
-                        if idx + 1 < n
-                            float nxt = array.get(allPx, idx + 1)
-                            bool gapOk = (nxt - zHi) / math.max(zLo, 1.0) * 100.0 <= i_zoneGapPct
-                            bool maxOk = (nxt - zLo) / math.max(zLo, 1.0) * 100.0 <= i_maxZonePct
-                            if gapOk and maxOk
-                                idx += 1
-                                zHi := nxt
-                                zPl := math.max(zPl, array.get(allPl, idx))
-                                zCnt += 1
-                            else
-                                merging := false
-                        else
-                            merging := false
-
-                string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
-                bool shouldDraw = not i_poiOnly or poiHit != "" or zPl == 3
-
-                if shouldDraw
-                    color col = zPl == 3 ? i_colDW : zPl == 2 ? i_colW : i_colD
-                    int   lw  = (zPl == 3 or poiHit != "") ? 2 : 1
-                    string suffix = poiHit != "" ? "  [" + poiHit + "]" : ""
-                    if zCnt >= 2 and zHi > zLo
-                        string zTxt = "BÖLGE (" + str.tostring(zCnt) + ")  " + str.tostring(zLo, "#.00") + "–" + str.tostring(zHi, "#.00") + suffix
-                        f_draw_zone(drawnBoxes, drawnLabels, zLo, zHi, zTxt, col, lw, xEnd, isPill, lblSize)
+if doRedraw and not i_weightMode
+    int n = array.size(allPx)
+    if n >= 2
+        for i = 0 to n - 2
+            int minIdx = i
+            for j = i + 1 to n - 1
+                if array.get(allPx, j) < array.get(allPx, minIdx)
+                    minIdx := j
+            if minIdx != i
+                float  tmpP = array.get(allPx, i)
+                int    tmpG = array.get(allPl, i)
+                string tmpT = array.get(allTg, i)
+                array.set(allPx, i, array.get(allPx, minIdx))
+                array.set(allPl, i, array.get(allPl, minIdx))
+                array.set(allTg, i, array.get(allTg, minIdx))
+                array.set(allPx, minIdx, tmpP)
+                array.set(allPl, minIdx, tmpG)
+                array.set(allTg, minIdx, tmpT)
+    int idx = 0
+    while idx < n
+        float  zLo  = array.get(allPx, idx)
+        float  zHi  = zLo
+        int    zPl  = array.get(allPl, idx)
+        string zTg  = array.get(allTg, idx)
+        int    zCnt = 1
+        if i_mergeZones
+            bool merging = true
+            while merging
+                if idx + 1 < n
+                    float nxt  = array.get(allPx, idx + 1)
+                    bool gapOk = (nxt - zHi) / math.max(zLo, 1.0) * 100.0 <= i_zoneGapPct
+                    bool maxOk = (nxt - zLo) / math.max(zLo, 1.0) * 100.0 <= i_maxZonePct
+                    if gapOk and maxOk
+                        idx  += 1
+                        zHi  := nxt
+                        zPl  := math.max(zPl, array.get(allPl, idx))
+                        zCnt += 1
                     else
-                        f_draw_line(drawnLines, drawnLabels, zLo, zTg + suffix, col, lw, line.style_solid, xEnd, isPill, lblSize)
+                        merging := false
+                else
+                    merging := false
+        string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, pdh, pdl, pwh, pwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
+        bool shouldDraw = not i_poiOnly or poiHit != "" or zPl == 3
+        if shouldDraw
+            color  col    = zPl == 3 ? i_colDW : zPl == 2 ? i_colW : i_colD
+            int    lw     = (zPl == 3 or poiHit != "") ? 2 : 1
+            string suffix = poiHit != "" ? "  [" + poiHit + "]" : ""
+            if zCnt >= 2 and zHi > zLo
+                string zTxt = "BÖLGE (" + str.tostring(zCnt) + ")  " + str.tostring(zLo, "#.00") + "–" + str.tostring(zHi, "#.00") + suffix
+                f_draw_zone(drawnBoxes, drawnLabels, zLo, zHi, zTxt, col, lw, rightX, isPill, lblSize)
+            else
+                f_draw_line(drawnLines, drawnLabels, zLo, zTg + suffix, col, lw, line.style_solid, rightX, isPill, lblSize)
+        idx += 1
 
-                idx += 1
-
-    if i_showPWC and activeSym != "" and effPwc > 0.0 and math.abs(effPwc - close) / math.max(close, 1.0) * 100.0 <= math.max(i_bandPct * 2.0, 20.0)
-        f_draw_line(drawnLines, drawnLabels, effPwc, "PWC (" + activeShort + ")  " + str.tostring(effPwc, "#.00"), i_colPWC, 1, line.style_dashed, xEnd, isPill, lblSize)
+if doRedraw and i_showPWC and activeSym != "" and effPwc > 0.0 and math.abs(effPwc - close) / math.max(close, 1.0) * 100.0 <= math.max(i_bandPct * 2.0, 20.0)
+    f_draw_line(drawnLines, drawnLabels, effPwc, "PWC (" + activeShort + ")  " + str.tostring(effPwc, "#.00"), i_colPWC, 1, line.style_dashed, rightX, isPill, lblSize)
 `;
 }
 
