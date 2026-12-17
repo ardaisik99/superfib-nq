@@ -55,23 +55,43 @@ export default async function handler(req, res) {
           baseMode === 'tt' ? payload.ttMode.levels : payload.classic.levels;
 
         const ref = payload.quote.currentPrice;
+        // Balanced upper/lower selection so rallies or selloffs NEVER starve upper resistance or lower support levels!
+        const pickBalanced = (arr, limit) => {
+          const half = Math.floor(limit / 2);
+          const up = arr
+            .filter((lv) => lv.price >= ref)
+            .sort((a, b) => a.price - b.price);
+          const dn = arr
+            .filter((lv) => lv.price < ref)
+            .sort((a, b) => b.price - a.price);
+          const takeUp = up.slice(0, half);
+          const takeDn = dn.slice(0, half);
+          const rem = limit - takeUp.length - takeDn.length;
+          if (rem > 0) {
+            const extraUp = up.slice(takeUp.length);
+            const extraDn = dn.slice(takeDn.length);
+            const rest = [...extraUp, ...extraDn]
+              .sort((a, b) => Math.abs(a.price - ref) - Math.abs(b.price - ref))
+              .slice(0, rem);
+            return [...takeUp, ...takeDn, ...rest];
+          }
+          return [...takeUp, ...takeDn];
+        };
+
         // Prioritize HTF pools (Confluence ★, Monthly, Weekly) so Daily 3x+ never crowds them out
         let selectedLevels;
         if (baseMode === 'tt') {
-          const htf = rawLevels
-            .filter((lv) => lv.ttPool !== 'D')
-            .sort((a, b) => Math.abs(a.price - ref) - Math.abs(b.price - ref))
-            .slice(0, 60);
-          const daily = rawLevels
-            .filter((lv) => lv.ttPool === 'D')
-            .sort((a, b) => Math.abs(a.price - ref) - Math.abs(b.price - ref))
-            .slice(0, 40);
+          const htf = pickBalanced(
+            rawLevels.filter((lv) => lv.ttPool !== 'D'),
+            60
+          );
+          const daily = pickBalanced(
+            rawLevels.filter((lv) => lv.ttPool === 'D'),
+            40
+          );
           selectedLevels = [...htf, ...daily];
         } else {
-          selectedLevels = rawLevels
-            .slice()
-            .sort((a, b) => Math.abs(a.price - ref) - Math.abs(b.price - ref))
-            .slice(0, 100);
+          selectedLevels = pickBalanced(rawLevels, 100);
         }
 
         const compactLevels = selectedLevels.map((lv) => ({
@@ -82,20 +102,32 @@ export default async function handler(req, res) {
           rank: lv.rank,
         }));
 
-        // Also include Weighted SuperFib wide zones (exact website `Yakın Top 12` priority + up to 24 zones)
+        // Ship ALL weighted zones across the full ±10% band (up to 48, balanced upper + lower)
+        // so TradingView dynamically re-centers & always shows upper resistance + lower support as price moves!
         const allWeighted = payload.weighted?.zones || [];
-        const nearBandPct = inst.type === 'STOCK' || inst.type === 'ETF' ? 7.0 : 4.5;
-        const nearW = allWeighted.filter((z) => Math.abs(z.distPct) <= nearBandPct);
-        const nearWIds = new Set(nearW.map((z) => z.id));
-        const restW = allWeighted.filter((z) => !nearWIds.has(z.id));
-        const orderedWeighted = [...nearW, ...restW].slice(0, 24).map((z) => ({
-          price: z.price,
-          zoneLow: z.zoneLow,
-          zoneHigh: z.zoneHigh,
-          score: z.score,
-          rank: z.rank,
-          dominantTf: z.dominantTf,
-        }));
+        const upW = allWeighted
+          .filter((z) => z.price >= ref)
+          .sort((a, b) => a.price - b.price);
+        const dnW = allWeighted
+          .filter((z) => z.price < ref)
+          .sort((a, b) => b.price - a.price);
+        const orderedWeighted = [...upW.slice(0, 24), ...dnW.slice(0, 24)]
+          .concat(
+            upW.length < 24
+              ? dnW.slice(24, 24 + (24 - upW.length))
+              : dnW.length < 24
+              ? upW.slice(24, 24 + (24 - dnW.length))
+              : []
+          )
+          .slice(0, 48)
+          .map((z) => ({
+            price: z.price,
+            zoneLow: z.zoneLow,
+            zoneHigh: z.zoneHigh,
+            score: z.score,
+            rank: z.rank,
+            dominantTf: z.dominantTf,
+          }));
 
         return {
           symbol: inst.symbol,

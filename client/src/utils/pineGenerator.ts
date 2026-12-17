@@ -174,7 +174,7 @@ export function generateMultiSymbolPineScript(
 
   const wtTopIfs: string[] = [];
   bundles.forEach((b) => {
-    const wz = (b.weightedZones || []).slice(0, 24);
+    const wz = (b.weightedZones || []).slice(0, 48);
     const calls = formatWeightedBatchCalls(wz, b.decimals, '    ');
     if (calls.length === 0) return;
     wtTopIfs.push(
@@ -193,7 +193,7 @@ export function generateMultiSymbolPineScript(
   });
 
   const totalCount = bundles.reduce((s, b) => s + Math.min(100, b.levels.length), 0);
-  const totalWtCount = bundles.reduce((s, b) => s + Math.min(24, b.weightedZones?.length || 0), 0);
+  const totalWtCount = bundles.reduce((s, b) => s + Math.min(48, b.weightedZones?.length || 0), 0);
   const defaultWeightMode = mode === 'weighted' ? 'true' : 'false';
 
   return `//@version=6
@@ -208,7 +208,7 @@ indicator("SuperFib ALL-IN-ONE — ${modeLabel} + Ağırlık (${asOfDate})", sho
 const string GRP_SYM  = "0. Enstrüman & Çalışma Modu"
 string i_symMode    = input.string("Otomatik (Grafik Sembolü)", "Enstrüman Seçimi", options=["Otomatik (Grafik Sembolü)", "NDX (^NDX · US Tech 100)", "NQ=F (CME NQ1!)", "SPX (^GSPC · US 500)", "ES=F (CME ES1!)", "NVDA", "TSLA", "QQQ", "SMH"], group=GRP_SYM, tooltip="Otomatik modda US Tech 100/NDX/NAS100 açarsan rolloversız Spot NDX verilerini, CME NQ1! açarsan vadeli NQ=F verilerini anında yükler.")
 bool   i_weightMode = input.bool(${defaultWeightMode}, "Ağırlık Modu (Sarı Geniş Bölgeler)", group=GRP_SYM, tooltip="Açıldığında sitemizdeki Ağırlıklı SuperFib (1-2-3 zaman dilimi ağırlıklı) geniş sarı bölgeleri gösterir. Kapalıyken klasik TT Modu çalışır.")
-int    i_wtTopN     = input.int(12, "Ağırlık Modu: Gösterilecek Bölge Sayısı", minval=3, maxval=24, step=1, group=GRP_SYM, tooltip="Sitedeki 'Yakın Top 12' mantığıyla fiyata yakın en güçlü N geniş sarı bölgeyi çizer.")
+int    i_wtTopN     = input.int(12, "Ağırlık Modu: Gösterilecek Bölge Sayısı", minval=4, maxval=45, step=1, group=GRP_SYM, tooltip="Canlı fiyata göre dinamik güncellenir: fiyat yükseldikçe/düştükçe üstten ve alttan dengeli şekilde en güçlü N sarı bölgeyi otomatik seçer.")
 bool   i_wtCenterLn = input.bool(true, "Ağırlık Modu: Bölge Orta Çizgisi", group=GRP_SYM, tooltip="Geniş sarı kutunun tam ortasından ince kesikli merkez çizgisi geçirir.")
 
 const string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
@@ -235,7 +235,7 @@ bool   i_showD     = input.bool(${baseMode === 'tt' ? 'false' : 'true'}, "${lblG
 bool   i_showPWC   = input.bool(true,  "PWC Göster (Otomatik Siteden)", group=GRP_POOL)
 float  i_pwcVal    = input.float(0.0,  "Manuel PWC (0 = Otomatik Siteden)", minval=0.0, step=0.01, group=GRP_POOL)
 float  i_emPts     = input.float(0.0,  "Manuel EM Puanı (0 = Otomatik · Sadece POI)", minval=0.0, step=0.01, group=GRP_POOL)
-float  i_bandPct   = input.float(8.5,  "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5, group=GRP_POOL)
+float  i_bandPct   = input.float(10.0, "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5, group=GRP_POOL)
 
 const string GRP_STYLE = "3. Görünüm"
 int    i_rightBars = input.int(8,      "Fiyattan Sağa Uzama (Mum Sayısı)", minval=1, maxval=60, group=GRP_STYLE)
@@ -602,10 +602,43 @@ f_draw_fvg_refs(array<box> bxs, array<label> lbs, array<float> fLo, array<float>
                 array.push(bxs, rbx)
                 array.push(lbs, rlb)
 
+f_sort_wt_live(array<float> wLoA, array<float> wHiA, array<int> wRkA, array<string> wTgA) =>
+    int wn = array.size(wLoA)
+    if wn >= 2
+        array<float> pKeys = array.new<float>(wn, 0.0)
+        for k = 0 to wn - 1
+            float wMid = (array.get(wLoA, k) + array.get(wHiA, k)) * 0.5
+            float dPct = math.abs(wMid - close) / math.max(close, 1.0) * 100.0
+            float wRkf = float(array.get(wRkA, k))
+            array.set(pKeys, k, dPct <= 4.5 ? wRkf : 1000.0 + dPct * 10.0 + wRkf * 0.1)
+        for i = 0 to wn - 2
+            int best = i
+            for j = i + 1 to wn - 1
+                if array.get(pKeys, j) < array.get(pKeys, best)
+                    best := j
+            if best != i
+                float  tk = array.get(pKeys, i)
+                float  tl = array.get(wLoA, i)
+                float  th = array.get(wHiA, i)
+                int    tr = array.get(wRkA, i)
+                string ts = array.get(wTgA, i)
+                array.set(pKeys, i, array.get(pKeys, best))
+                array.set(wLoA, i, array.get(wLoA, best))
+                array.set(wHiA, i, array.get(wHiA, best))
+                array.set(wRkA, i, array.get(wRkA, best))
+                array.set(wTgA, i, array.get(wTgA, best))
+                array.set(pKeys, best, tk)
+                array.set(wLoA, best, tl)
+                array.set(wHiA, best, th)
+                array.set(wRkA, best, tr)
+                array.set(wTgA, best, ts)
+    true
+
 // ============================================================================
 // ÇİZİM TETİKLEYİCİSİ (Bağımsız kısa if blokları · CE10205 yok · 0 Kasma)
 // ============================================================================
-string curPoiSig = str.tostring(pdhTaken) + str.tostring(pdlTaken) + str.tostring(pwhTaken) + str.tostring(pwlTaken) + str.tostring(array.size(f15Lo)) + ":" + str.tostring(array.size(f60Lo)) + ":" + str.tostring(array.size(f240Lo)) + ":" + str.tostring(array.size(fDLo)) + ":" + str.tostring(array.size(swingHs)) + ":" + str.tostring(array.size(swingLs))
+int pxBucket = int(math.round(close / math.max(close * 0.004, 0.01)))
+string curPoiSig = str.tostring(pxBucket) + ":" + str.tostring(pdhTaken) + str.tostring(pdlTaken) + str.tostring(pwhTaken) + str.tostring(pwlTaken) + str.tostring(array.size(f15Lo)) + ":" + str.tostring(array.size(f60Lo)) + ":" + str.tostring(array.size(f240Lo)) + ":" + str.tostring(array.size(fDLo)) + ":" + str.tostring(array.size(swingHs)) + ":" + str.tostring(array.size(swingLs))
 bool doRedraw = barstate.islast and (bar_index != lastBar or curPoiSig != lastPoiSig)
 
 if doRedraw
@@ -637,21 +670,37 @@ int rightX = bar_index + i_rightBars
 
 if doRedraw and i_weightMode
     int wn = array.size(wLo)
-    int drawnWt = 0
     if wn > 0
+        f_sort_wt_live(wLo, wHi, wRk, wTg)
+        int halfCap = math.max(1, i_wtTopN / 2)
+        int upDrawn = 0
+        int dnDrawn = 0
+        array<bool> usedW = array.new<bool>(wn, false)
+        array<string> poiArr = array.new<string>(wn, "")
         for wi = 0 to wn - 1
-            if drawnWt >= i_wtTopN
-                break
             float zLo = array.get(wLo, wi)
             float zHi = array.get(wHi, wi)
-            int   zRk = array.get(wRk, wi)
-            string zTg = array.get(wTg, wi)
-            string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, livePdh, livePdl, livePwh, livePwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
-            bool shouldDraw = not i_poiOnly or poiHit != ""
-            if shouldDraw
-                string suffix = poiHit != "" ? "  [" + poiHit + "]" : ""
-                f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, zLo, zHi, zTg + suffix, i_colWt, zRk, poiHit != "", i_wtCenterLn, rightX, isPill, lblSize)
-                drawnWt += 1
+            string pHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, livePdh, livePdl, livePwh, livePwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
+            array.set(poiArr, wi, pHit)
+            bool okDraw = not i_poiOnly or pHit != ""
+            bool isUpW  = (zLo + zHi) * 0.5 >= close
+            if okDraw and ((isUpW and upDrawn < halfCap) or (not isUpW and dnDrawn < halfCap))
+                string sfx = pHit != "" ? "  [" + pHit + "]" : ""
+                f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, zLo, zHi, array.get(wTg, wi) + sfx, i_colWt, array.get(wRk, wi), pHit != "", i_wtCenterLn, rightX, isPill, lblSize)
+                array.set(usedW, wi, true)
+                if isUpW
+                    upDrawn += 1
+                else
+                    dnDrawn += 1
+        for wi = 0 to wn - 1
+            if upDrawn + dnDrawn >= i_wtTopN
+                break
+            if not array.get(usedW, wi)
+                string pHit = array.get(poiArr, wi)
+                if not i_poiOnly or pHit != ""
+                    string sfx = pHit != "" ? "  [" + pHit + "]" : ""
+                    f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, array.get(wLo, wi), array.get(wHi, wi), array.get(wTg, wi) + sfx, i_colWt, array.get(wRk, wi), pHit != "", i_wtCenterLn, rightX, isPill, lblSize)
+                    upDrawn += 1
 
 if doRedraw and not i_weightMode
     int n = array.size(allPx)
@@ -746,7 +795,7 @@ export function generateTradingViewPineScript({
 }: PineExportOptions): string {
   const weightedZones =
     mode === 'weighted'
-      ? levels.slice(0, 24).map((lv) => ({
+      ? levels.slice(0, 48).map((lv) => ({
           price: lv.price,
           zoneLow: lv.zoneLow,
           zoneHigh: lv.zoneHigh,
