@@ -338,6 +338,14 @@ export function buildAnalyzePayload({
     tickSize: inst.tickSize,
   });
 
+  const completedAnchor = lastCompletedBar?.close || refPrice;
+  // Match TT Vercel's stable completed-close grid on normal sessions, but if live price moves >3%
+  // intraday (e.g. big rally/selloff), re-anchor to live price so upper/lower ±10% zones never vanish!
+  const weightedGridAnchor =
+    completedAnchor > 0 && Math.abs(refPrice - completedAnchor) / completedAnchor <= 0.03
+      ? completedAnchor
+      : refPrice;
+
   const weighted = computeWeightedSuperFib({
     dailyBars: inRangeDaily,
     weeklyBars: inRangeWeekly,
@@ -346,7 +354,7 @@ export function buildAnalyzePayload({
     allWeeklyBars: allCompletedWeekly.filter((b) => b.date <= effectiveEnd),
     allMonthlyBars: allCompletedMonthly.filter((b) => b.date <= effectiveEnd),
     refPrice,
-    gridAnchorPrice: lastCompletedBar?.close || refPrice,
+    gridAnchorPrice: weightedGridAnchor,
     asOfDate: effectiveEnd,
     windowMode: query.windowMode === 'date_range' ? 'date_range' : 'tt_multi_window',
     widthMode: query.widthMode === 'fixed' ? 'fixed' : 'percent',
