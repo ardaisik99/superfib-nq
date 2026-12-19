@@ -59,7 +59,7 @@ string i_sizeMode   = input.string("Sabit Risk ($)", "Boyutlandırma", options=[
 float  i_riskUsd    = input.float(1000.0, "İşlem Başı Risk ($)", minval=50.0, maxval=50000.0, step=50.0, group=G_SIZE)
 float  i_fixedQty   = input.float(1.0, "Sabit Miktar", minval=1.0, maxval=1000.0, step=1.0, group=G_SIZE)
 bool   i_useDate    = input.bool(false, "Başlangıç Tarihi Filtresi Kullan", group=G_SIZE)
-int    i_startTime  = input.time(timestamp(2025, 1, 1, 0, 0), "Backtest Başlangıç Tarihi", group=G_SIZE)
+int    i_startTime  = input.time(timestamp("2025-01-01 00:00"), "Backtest Başlangıç Tarihi", group=G_SIZE)
 
 const string G_VIS  = "5. Görünüm & Bilgi Paneli"
 bool   i_drawZones  = input.bool(true, "Aktif Sarı SuperFib Bölgelerini Çiz", group=G_VIS)
