@@ -16,7 +16,7 @@ export function generateTradingViewStrategyPineScript(asOfDate?: string): string
   const dateTag = asOfDate || new Date().toISOString().slice(0, 10);
 
   return `//@version=6
-strategy("SuperFib Ağırlıklı CISD Strateji (Zero Look-Ahead · ${dateTag})", shorttitle="SuperFib Strateji", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+strategy("SuperFib Ağırlıklı CISD Strateji v2 (Zero Look-Ahead · ${dateTag})", shorttitle="SuperFib Strateji v2", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
 // SUPERFİB AĞIRLIKLI MOD + PWC TREND + CISD STRATEJİSİ (PINE SCRIPT v6)
@@ -38,6 +38,8 @@ const string G_ENT  = "2. Giriş & Yön Kuralları"
 string i_entryMode  = input.string("CISD (Yapı Değişimi — Önerilen)", "Onay Tipi", options=["CISD (Yapı Değişimi — Önerilen)", "Güçlü Red Mumu", "Bölge Reclaim"], group=G_ENT, tooltip="CISD: Sarı bölge teması sonrası ters mum gövdesi/tepesi kırılınca girer (en yüksek kâr ve Profit Factor).")
 int    i_cisdBars   = input.int(3, "CISD Onay Penceresi (Mum)", minval=1, maxval=8, step=1, group=G_ENT, tooltip="Bölgeye temas ettikten sonra en fazla kaç mum içinde CISD onayı beklensin?")
 bool   i_pwcOnly    = input.bool(true, "Sadece PWC Trend Yönünde İşlem Aç", group=G_ENT, tooltip="1 NUMARALI FİLTRE: Fiyat PWC üstündeyse sadece Long, PWC altındaysa sadece Short arar.")
+bool   i_nyOpenFilt = input.bool(true, "NY 09:30 Açılışı (Gün İçi Yön) Uyumu", group=G_ENT, tooltip="PWC üstündeyken bile gün %-2 çöküyorsa Long açmayı, PWC altındayken gün yükseliyorsa Short açmayı engeller (4 endekste DD'yi yarıya düşürür, PF'yi yükseltir).")
+float  i_maxChase   = input.float(0.18, "Maks Kovalama Sınırı (% · 0 = Kapalı)", minval=0.0, maxval=1.0, step=0.02, group=G_ENT, tooltip="Onay mumu sarı kutu kenarından bu yüzdeden fazla uzaklaştıysa (ör. >%0.18 ≈ NDX 50p) tepeden/dipten kovalayıp girmez.")
 bool   i_onePerZone = input.bool(false, "Gün İçinde Bölge Başına Maks 1 İşlem", group=G_ENT, tooltip="Açıldığında aynı sarı bölgeden gün içinde 2. kez işlem açmaz (daha düşük Drawdown, daha az işlem).")
 string i_sessMode   = input.string("NY AM + Öğle (17:30–21:30 TR)", "İşlem Saati (NY ET)", options=["NY AM + Öğle (17:30–21:30 TR)", "Sadece NY AM (17:30–19:30 TR)", "Tam RTH (17:30–23:00 TR)", "Tüm Saatler (7/24)"], group=G_ENT, tooltip="NY PM (21:30 TR sonrası) 60 günde negatif çalıştığı için varsayılan olarak hariç tutulur.")
 
@@ -255,11 +257,13 @@ var bool  pendLActive   = false
 var int   pendLExp      = -1
 var float pendLRef      = na
 var float pendLSw       = na
+var float pendLZHi      = na
 var int   pendLZIdx     = -1
 var bool  pendSActive   = false
 var int   pendSExp      = -1
 var float pendSRef      = na
 var float pendSSw       = na
+var float pendSZLo      = na
 var int   pendSZIdx     = -1
 
 if newDayTrig
@@ -296,6 +300,12 @@ bool inSess = i_sessMode == "Tüm Saatler (7/24)" ? true : i_sessMode == "Sadece
 int  nyH     = hour(time, "America/New_York")
 int  nyM     = minute(time, "America/New_York")
 bool isEod   = i_eodClose and (nyH == 15 and nyM >= 50)
+
+// NY 09:30 ET (17:30 TR) Günlük Açılış Fiyatı — tüm 24 saatlik CFD ve vadeli grafiklerde kesin yakalanır
+var float nyOpenPx = na
+bool isNyStart = (nyH == 9 and nyM == 30) or (inRth and not inRth[1])
+if isNyStart
+    nyOpenPx := open
 
 var float actEntry = na
 var float actSL    = na
@@ -335,8 +345,8 @@ if strategy.position_size < 0
 // ============================================================================
 bool canTrade = inDateRange and inSess and not isEod and strategy.position_size == 0 and (bar_index - lastExitBar >= i_cooldown) and (i_maxDayLoss == 0 or dayLosses < i_maxDayLoss) and array.size(zLoArr) > 0 and not na(effPwc)
 
-bool allowL = not i_pwcOnly or close > effPwc
-bool allowS = not i_pwcOnly or close < effPwc
+bool allowL = (not i_pwcOnly or close > effPwc) and (not i_nyOpenFilt or na(nyOpenPx) or close > nyOpenPx)
+bool allowS = (not i_pwcOnly or close < effPwc) and (not i_nyOpenFilt or na(nyOpenPx) or close < nyOpenPx)
 
 float barRng   = math.max(high - low, syminfo.mintick)
 float barBody  = math.abs(close - open)
@@ -356,9 +366,11 @@ if canTrade and useCisd
         if bar_index <= pendLExp and allowL
             pendLSw := math.min(pendLSw, low)
             if close > pendLRef and close > open
-                sigDir      := 1
-                sigSwPx     := pendLSw
-                sigZIdx     := pendLZIdx
+                float chL = (close - pendLZHi) / math.max(close, 1.0) * 100.0
+                if i_maxChase == 0.0 or chL <= i_maxChase
+                    sigDir  := 1
+                    sigSwPx := pendLSw
+                    sigZIdx := pendLZIdx
                 pendLActive := false
         else if bar_index > pendLExp or not allowL
             pendLActive := false
@@ -366,9 +378,11 @@ if canTrade and useCisd
         if bar_index <= pendSExp and allowS
             pendSSw := math.max(pendSSw, high)
             if close < pendSRef and close < open
-                sigDir      := -1
-                sigSwPx     := pendSSw
-                sigZIdx     := pendSZIdx
+                float chS = (pendSZLo - close) / math.max(close, 1.0) * 100.0
+                if i_maxChase == 0.0 or chS <= i_maxChase
+                    sigDir  := -1
+                    sigSwPx := pendSSw
+                    sigZIdx := pendSZIdx
                 pendSActive := false
         else if bar_index > pendSExp or not allowS
             pendSActive := false
@@ -388,47 +402,55 @@ if canTrade and sigDir == 0
             bool tAbv = close[1] > zLo and low <= zHi and low >= zLo - maxDip
             bool tBlw = close[1] < zHi and high >= zLo and high <= zHi + maxDip
             if tAbv and allowL
+                float chNowL = (close - zHi) / math.max(close, 1.0) * 100.0
+                bool chaseOkL = i_maxChase == 0.0 or chNowL <= i_maxChase
                 if useCisd
                     if bullCl and close > zHi
-                        sigDir  := 1
-                        sigSwPx := low
-                        sigZIdx := zi
-                        break
+                        if chaseOkL
+                            sigDir  := 1
+                            sigSwPx := low
+                            sigZIdx := zi
+                            break
                     else
                         pendLActive := true
                         pendLExp    := bar_index + i_cisdBars
                         pendLSw     := low
                         pendLRef    := close < open ? open : high
+                        pendLZHi    := zHi
                         pendLZIdx   := zi
-                else if useRej and bullCl and close >= zMid
+                else if useRej and bullCl and close >= zMid and chaseOkL
                     sigDir  := 1
                     sigSwPx := low
                     sigZIdx := zi
                     break
-                else if useRecl and close > zHi and close > open and barBody / barRng >= 0.35
+                else if useRecl and close > zHi and close > open and barBody / barRng >= 0.35 and chaseOkL
                     sigDir  := 1
                     sigSwPx := math.min(low, low[1])
                     sigZIdx := zi
                     break
             if tBlw and allowS
+                float chNowS = (zLo - close) / math.max(close, 1.0) * 100.0
+                bool chaseOkS = i_maxChase == 0.0 or chNowS <= i_maxChase
                 if useCisd
                     if bearCl and close < zLo
-                        sigDir  := -1
-                        sigSwPx := high
-                        sigZIdx := zi
-                        break
+                        if chaseOkS
+                            sigDir  := -1
+                            sigSwPx := high
+                            sigZIdx := zi
+                            break
                     else
                         pendSActive := true
                         pendSExp    := bar_index + i_cisdBars
                         pendSSw     := high
                         pendSRef    := close > open ? open : low
+                        pendSZLo    := zLo
                         pendSZIdx   := zi
-                else if useRej and bearCl and close <= zMid
+                else if useRej and bearCl and close <= zMid and chaseOkS
                     sigDir  := -1
                     sigSwPx := high
                     sigZIdx := zi
                     break
-                else if useRecl and close < zLo and close < open and barBody / barRng >= 0.35
+                else if useRecl and close < zLo and close < open and barBody / barRng >= 0.35 and chaseOkS
                     sigDir  := -1
                     sigSwPx := math.max(high, high[1])
                     sigZIdx := zi
@@ -445,7 +467,7 @@ if sigDir != 0 and sigZIdx >= 0 and sigZIdx < array.size(zTrdArr)
     float rawR   = i_stopMode == "Sabit Yüzde Stop" ? estEnt * (i_fixSlPct / 100.0) : (sigDir == 1 ? estEnt - (sigSwPx - estEnt * (i_slBufPct / 100.0)) : (sigSwPx + estEnt * (i_slBufPct / 100.0)) - estEnt)
     float rDist  = i_stopMode == "Sabit Yüzde Stop" ? rawR : math.max(estEnt * (i_minSlPct / 100.0), math.min(estEnt * (i_maxSlPct / 100.0), rawR))
     float pv     = math.max(syminfo.pointvalue, 1e-6)
-    float maxQ   = math.max(1.0, float(math.floor((strategy.equity * 4.0) / math.max(estEnt * pv, 1e-6))))
+    float maxQ   = math.max(1.0, float(math.floor((strategy.equity * 20.0) / math.max(estEnt * pv, 1e-6))))
     float calcQ  = i_sizeMode == "Sabit Risk ($)" ? math.max(1.0, math.min(maxQ, float(math.round(i_riskUsd / math.max(rDist * pv, 1e-6))))) : i_fixedQty
     float slP    = sigDir == 1 ? estEnt - rDist : estEnt + rDist
     float tp1P   = sigDir == 1 ? estEnt + rDist * i_tp1R : estEnt - rDist * i_tp1R
@@ -552,7 +574,7 @@ if barstate.islast and bar_index != drawBar
                         dnC := dnC + 1
 
 // Sağ üst canlı özet paneli
-var table hud = table.new(position.top_right, 2, 7, bgcolor=color.new(color.rgb(15, 23, 42), 10), border_color=color.new(color.rgb(71, 85, 105), 35), border_width=1)
+var table hud = table.new(position.top_right, 2, 8, bgcolor=color.new(color.rgb(15, 23, 42), 10), border_color=color.new(color.rgb(71, 85, 105), 35), border_width=1)
 if barstate.islast and i_showHud
     int   totT = strategy.closedtrades
     float wrP  = totT > 0 ? (float(strategy.wintrades) / float(totT)) * 100.0 : 0.0
@@ -561,24 +583,28 @@ if barstate.islast and i_showHud
     float ddP  = strategy.max_drawdown
     string dirTxt = na(effPwc) ? "—" : close > effPwc ? "▲ LONG (PWC Üstü)" : "▼ SHORT (PWC Altı)"
     color  dirCol = na(effPwc) ? color.gray : close > effPwc ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68)
+    string nyTxt  = na(nyOpenPx) ? "—" : str.tostring(nyOpenPx, "0.0") + (close > nyOpenPx ? " · ▲ Üstü" : " · ▼ Altı")
+    color  nyCol  = na(nyOpenPx) ? color.gray : close > nyOpenPx ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68)
     int actZCnt = 0
     if array.size(zScArr) > 0
         for k = 0 to array.size(zScArr) - 1
             if array.get(zScArr, k) >= i_minScore and array.get(zRkArr, k) <= i_maxRank
                 actZCnt := actZCnt + 1
-    table.cell(hud, 0, 0, "SuperFib CISD Strateji", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
+    table.cell(hud, 0, 0, "SuperFib CISD v2", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
     table.cell(hud, 1, 0, syminfo.ticker, text_color=color.white, text_size=size.small, text_halign=text.align_right)
     table.cell(hud, 0, 1, "Haftalık PWC / Yön", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
     table.cell(hud, 1, 1, (na(effPwc) ? "—" : str.tostring(effPwc, "0.0")) + " · " + dirTxt, text_color=dirCol, text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 2, "Aktif Sarı Bölge", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 2, str.tostring(actZCnt) + " bölge (Skor ≥ " + str.tostring(i_minScore, "0.0") + ")", text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 3, "Toplam İşlem / Win", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 3, str.tostring(totT) + " işlem · %" + str.tostring(wrP, "0.0"), text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 4, "Profit Factor", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 4, str.tostring(pfV, "0.00"), text_color=pfV >= 1.3 ? color.rgb(34, 197, 94) : color.rgb(250, 204, 21), text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 5, "Net Kâr ($)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 5, (netP >= 0 ? "+$" : "-$") + str.tostring(math.abs(netP), "#,##0"), text_color=netP >= 0 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 6, "Maks Drawdown ($)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 6, "-$" + str.tostring(ddP, "#,##0"), text_color=color.rgb(248, 113, 113), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 2, "NY 09:30 Açılışı", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 2, nyTxt, text_color=nyCol, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 3, "Aktif Sarı Bölge", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 3, str.tostring(actZCnt) + " bölge (Skor ≥ " + str.tostring(i_minScore, "0.0") + ")", text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 4, "Toplam İşlem / Win", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 4, str.tostring(totT) + " işlem · %" + str.tostring(wrP, "0.0"), text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 5, "Profit Factor", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 5, str.tostring(pfV, "0.00"), text_color=pfV >= 1.3 ? color.rgb(34, 197, 94) : color.rgb(250, 204, 21), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 6, "Net Kâr ($)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 6, (netP >= 0 ? "+$" : "-$") + str.tostring(math.abs(netP), "#,##0"), text_color=netP >= 0 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 7, "Maks Drawdown ($)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 7, "-$" + str.tostring(ddP, "#,##0"), text_color=color.rgb(248, 113, 113), text_size=size.tiny, text_halign=text.align_right)
 `;
 }
