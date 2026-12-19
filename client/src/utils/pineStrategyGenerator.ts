@@ -16,7 +16,7 @@ export function generateTradingViewStrategyPineScript(asOfDate?: string): string
   const dateTag = asOfDate || new Date().toISOString().slice(0, 10);
 
   return `//@version=6
-strategy("SuperFib Ağırlıklı CISD Strateji v2 (Zero Look-Ahead · ${dateTag})", shorttitle="SuperFib Strateji v2", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+strategy("SuperFib Ağırlıklı CISD Strateji v3 (${dateTag})", shorttitle="SuperFib Strateji v3", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
 // SUPERFİB AĞIRLIKLI MOD + PWC TREND + CISD STRATEJİSİ (PINE SCRIPT v6)
@@ -313,15 +313,67 @@ var float actTP1   = na
 var float actTP2   = na
 var float actQty   = 0.0
 var bool  tp1Done  = false
+var float lastOrdSL = na
+var float lastOrdTP = na
 
-// Pozisyon kapandıysa çizgi state'lerini temizle
+var box   curTpBox   = na
+var box   curSlBox   = na
+var line  curEntLn   = na
+var array<box>  trdBoxes = array.new<box>()
+var array<line> trdLines = array.new<line>()
+
+// Açık işlem SL/TP kutularını mumlara kilitle (0 plot() · %100 ana fiyat ekseni)
+if strategy.position_size != 0 and strategy.position_size[1] == 0
+    float fillPx = strategy.position_avg_price
+    actEntry := fillPx
+    if i_drawSLTP and not na(actSL) and not na(actTP2)
+        curTpBox := box.new(left=bar_index, top=math.max(fillPx, actTP2), right=bar_index + 1, bottom=math.min(fillPx, actTP2), xloc=xloc.bar_index, extend=extend.none, border_color=color.new(color.rgb(22, 163, 74), 32), border_width=1, bgcolor=color.new(color.rgb(22, 163, 74), 86), force_overlay=true)
+        curSlBox := box.new(left=bar_index, top=math.max(fillPx, actSL), right=bar_index + 1, bottom=math.min(fillPx, actSL), xloc=xloc.bar_index, extend=extend.none, border_color=color.new(color.rgb(220, 38, 38), 32), border_width=1, bgcolor=color.new(color.rgb(220, 38, 38), 86), force_overlay=true)
+        curEntLn := line.new(x1=bar_index, y1=fillPx, x2=bar_index + 1, y2=fillPx, xloc=xloc.bar_index, extend=extend.none, color=color.new(color.rgb(100, 116, 139), 20), width=1, force_overlay=true)
+        array.push(trdBoxes, curTpBox)
+        array.push(trdBoxes, curSlBox)
+        array.push(trdLines, curEntLn)
+        while array.size(trdBoxes) > 160
+            box.delete(array.shift(trdBoxes))
+        while array.size(trdLines) > 80
+            line.delete(array.shift(trdLines))
+
+if strategy.position_size != 0
+    if not na(curTpBox)
+        box.set_right(curTpBox, bar_index)
+    if not na(curSlBox)
+        box.set_right(curSlBox, bar_index)
+    if not na(curEntLn)
+        line.set_x2(curEntLn, bar_index)
+
+// Pozisyon kapandıysa kutuyu son mumda sabitle ve state'leri temizle
 if strategy.position_size == 0
-    actEntry := na
-    actSL    := na
-    actTP1   := na
-    actTP2   := na
-    actQty   := 0.0
-    tp1Done  := false
+    if strategy.position_size[1] != 0
+        if not na(curTpBox)
+            box.set_right(curTpBox, bar_index)
+        if not na(curSlBox)
+            box.set_right(curSlBox, bar_index)
+        if not na(curEntLn)
+            line.set_x2(curEntLn, bar_index)
+    else if i_drawSLTP and na(curTpBox) and not na(lastOrdSL) and not na(lastOrdTP) and strategy.closedtrades > 0 and strategy.closedtrades.exit_bar_index(strategy.closedtrades - 1) == bar_index
+        float sameBarEnt = strategy.closedtrades.entry_price(strategy.closedtrades - 1)
+        box sbTp = box.new(left=bar_index, top=math.max(sameBarEnt, lastOrdTP), right=bar_index + 2, bottom=math.min(sameBarEnt, lastOrdTP), xloc=xloc.bar_index, extend=extend.none, border_color=color.new(color.rgb(22, 163, 74), 32), border_width=1, bgcolor=color.new(color.rgb(22, 163, 74), 86), force_overlay=true)
+        box sbSl = box.new(left=bar_index, top=math.max(sameBarEnt, lastOrdSL), right=bar_index + 2, bottom=math.min(sameBarEnt, lastOrdSL), xloc=xloc.bar_index, extend=extend.none, border_color=color.new(color.rgb(220, 38, 38), 32), border_width=1, bgcolor=color.new(color.rgb(220, 38, 38), 86), force_overlay=true)
+        array.push(trdBoxes, sbTp)
+        array.push(trdBoxes, sbSl)
+        while array.size(trdBoxes) > 160
+            box.delete(array.shift(trdBoxes))
+    curTpBox  := na
+    curSlBox  := na
+    curEntLn  := na
+    actEntry  := na
+    actSL     := na
+    actTP1    := na
+    actTP2    := na
+    actQty    := 0.0
+    tp1Done   := false
+    lastOrdSL := na
+    lastOrdTP := na
 
 // Gün sonu kapatma (EOD Flatten)
 if isEod and strategy.position_size != 0
@@ -480,19 +532,21 @@ if sigDir != 0 and sigZIdx >= 0 and sigZIdx < array.size(zTrdArr)
         int   hxL  = math.max(curDayStart, math.max(0, bar_index - 18))
         int   hxR  = bar_index + 16
         color hCol = color.rgb(245, 190, 15)
-        array.push(histBoxes, box.new(left=hxL, top=hzHi, right=hxR, bottom=hzLo, xloc=xloc.bar_index, extend=extend.none, border_color=color.new(hCol, 18), border_width=1, bgcolor=color.new(hCol, 74)))
-        array.push(histLines, line.new(x1=hxL, y1=hzMd, x2=hxR, y2=hzMd, xloc=xloc.bar_index, extend=extend.none, color=color.new(hCol, 42), style=line.style_dashed, width=1))
-        array.push(histLabels, label.new(x=hxL, y=hzHi, text=zLbl + "·" + array.get(zTfArr, sigZIdx), xloc=xloc.bar_index, yloc=yloc.price, color=color.new(hCol, 15), textcolor=color.rgb(28, 25, 23), style=label.style_label_lower_left, size=size.tiny))
+        array.push(histBoxes, box.new(left=hxL, top=hzHi, right=hxR, bottom=hzLo, xloc=xloc.bar_index, extend=extend.none, border_color=color.new(hCol, 18), border_width=1, bgcolor=color.new(hCol, 74), force_overlay=true))
+        array.push(histLines, line.new(x1=hxL, y1=hzMd, x2=hxR, y2=hzMd, xloc=xloc.bar_index, extend=extend.none, color=color.new(hCol, 42), style=line.style_dashed, width=1, force_overlay=true))
+        array.push(histLabels, label.new(x=hxL, y=hzHi, text=zLbl + "·" + array.get(zTfArr, sigZIdx), xloc=xloc.bar_index, yloc=yloc.price, color=color.new(hCol, 15), textcolor=color.rgb(28, 25, 23), style=label.style_label_lower_left, size=size.tiny, force_overlay=true))
         if array.size(histBoxes) > 120
             box.delete(array.shift(histBoxes))
             line.delete(array.shift(histLines))
             label.delete(array.shift(histLabels))
-    actEntry := estEnt
-    actSL    := slP
-    actTP1   := tp1P
-    actTP2   := tp2P
-    actQty   := calcQ
-    tp1Done  := false
+    actEntry  := estEnt
+    actSL     := slP
+    actTP1    := tp1P
+    actTP2    := tp2P
+    actQty    := calcQ
+    tp1Done   := false
+    lastOrdSL := slP
+    lastOrdTP := tp2P
     bool canPart = i_usePartial and calcQ >= 2.0
     if sigDir == 1
         strategy.entry("LONG", strategy.long, qty=calcQ, comment="LONG " + zLbl, alert_message="SuperFib LONG " + syminfo.ticker + " " + zLbl)
@@ -510,20 +564,11 @@ if sigDir != 0 and sigZIdx >= 0 and sigZIdx < array.size(zTrdArr)
             strategy.exit("S_EXIT", from_entry="SHORT", limit=tp2P, stop=slP, comment_profit="TP", comment_loss="SL")
 
 // ============================================================================
-// BÖLÜM 5: GRAFİK ÇİZİMLERİ (PWC · SL/TP BRAKET · BUGÜNÜN BÖLGELERİ · HUD)
+// BÖLÜM 5: GRAFİK ÇİZİMLERİ (0 plot() · %100 force_overlay=true · Ana Fiyat Ekseni Kilitli!)
+// Not: Pine Script'te plot() serisi kullanıldığında TradingView stratejiye ayrı "No Scale"
+// ekseni atayıp kutuları mumlardan koparabiliyor. İndikatörümüzdeki gibi SIFIR plot() ve
+// sadece force_overlay=true box/line/label kullanılarak tüm çizimler %100 mum fiyatına kilitlendi.
 // ============================================================================
-bool pwcNear = not na(effPwc) and math.abs(effPwc - close) / math.max(close, 1.0) * 100.0 <= i_visBandPct * 1.5
-plot(i_drawPwc and pwcNear ? effPwc : na, "Haftalık PWC", color=color.new(color.rgb(217, 119, 6), 15), linewidth=2, style=plot.style_linebr)
-
-bool inPos = strategy.position_size != 0
-pEnt = plot(i_drawSLTP and inPos ? actEntry : na, "Giriş", color=color.new(color.rgb(100, 116, 139), 20), linewidth=1, style=plot.style_linebr)
-pSL  = plot(i_drawSLTP and inPos ? (tp1Done ? actEntry : actSL) : na, "Stop Loss", color=color.new(color.rgb(220, 38, 38), 10), linewidth=2, style=plot.style_linebr)
-pTP2 = plot(i_drawSLTP and inPos ? actTP2 : na, "Hedef (TP)", color=color.new(color.rgb(22, 163, 74), 10), linewidth=2, style=plot.style_linebr)
-plot(i_drawSLTP and inPos and i_usePartial and actQty >= 2.0 and not tp1Done ? actTP1 : na, "TP1 (%50)", color=color.new(color.rgb(13, 148, 136), 20), linewidth=1, style=plot.style_linebr)
-fill(pEnt, pTP2, color=color.new(color.rgb(22, 163, 74), 90), title="Kâr Alanı")
-fill(pEnt, pSL,  color=color.new(color.rgb(220, 38, 38), 90), title="Risk Alanı")
-
-// Bugünün canlı sarı bölgeleri: SADECE bugünün mumlarına sabit (extend.none · sola kaydırınca sabit kalmaz!)
 var array<box>   zBoxes  = array.new<box>()
 var array<line>  zLines  = array.new<line>()
 var array<label> zLabels = array.new<label>()
@@ -540,13 +585,17 @@ if barstate.islast and bar_index != drawBar
     for lb in zLabels
         label.delete(lb)
     array.clear(zLabels)
+    int xLeft = math.max(0, math.min(bar_index - 1, math.max(curDayStart, bar_index - 96)))
+    int xEnd  = bar_index + 8
+    if i_drawPwc and not na(effPwc) and math.abs(effPwc - close) / math.max(close, 1.0) * 100.0 <= i_visBandPct * 1.5
+        color pCol = color.rgb(217, 119, 6)
+        array.push(zLines, line.new(x1=xLeft, y1=effPwc, x2=xEnd, y2=effPwc, xloc=xloc.bar_index, extend=extend.none, color=pCol, style=line.style_dashed, width=2, force_overlay=true))
+        array.push(zLabels, label.new(x=xEnd, y=effPwc, text="PWC  " + str.tostring(effPwc, "0.0"), xloc=xloc.bar_index, yloc=yloc.price, color=color.new(pCol, 10), textcolor=color.white, style=label.style_label_left, size=size.tiny, force_overlay=true))
     if i_drawZones and array.size(zLoArr) > 0
         int zn    = array.size(zLoArr)
         int halfC = math.max(1, i_drawMaxZ / 2)
         int upC   = 0
         int dnC   = 0
-        int xLeft = math.max(0, math.min(bar_index - 1, math.max(curDayStart, bar_index - 96)))
-        int xEnd  = bar_index + 8
         color yCol = color.rgb(245, 190, 15)
         for zi = 0 to zn - 1
             float zSc = array.get(zScArr, zi)
@@ -565,16 +614,16 @@ if barstate.islast and bar_index != drawBar
                     string dTag = na(effPwc) ? "" : isAl ? (not isUp ? " [▲ LONG]" : " [▼ SHORT]") : " [PWC TERSİ]"
                     string tTag = zTd ? " [İŞLEM ALINDI]" : ""
                     string lblT = "#" + str.tostring(zRk) + " (" + str.tostring(zSc, "0.0") + "·" + array.get(zTfArr, zi) + ")  " + str.tostring(zLo, "0.0") + "–" + str.tostring(zHi, "0.0") + dTag + tTag
-                    array.push(zBoxes, box.new(left=xLeft, top=zHi, right=xEnd, bottom=zLo, xloc=xloc.bar_index, extend=extend.none, border_color=color.new(yCol, bdTr), border_width=isAl and not zTd ? 2 : 1, bgcolor=color.new(yCol, bgTr)))
-                    array.push(zLines, line.new(x1=xLeft, y1=mid, x2=xEnd, y2=mid, xloc=xloc.bar_index, extend=extend.none, color=color.new(yCol, zTd ? 70 : 38), style=line.style_dashed, width=1))
-                    array.push(zLabels, label.new(x=xEnd, y=mid, text=lblT, xloc=xloc.bar_index, yloc=yloc.price, color=color.new(yCol, zTd ? 55 : isAl ? 6 : 38), textcolor=color.rgb(28, 25, 23), style=label.style_label_left, size=size.tiny))
+                    array.push(zBoxes, box.new(left=xLeft, top=zHi, right=xEnd, bottom=zLo, xloc=xloc.bar_index, extend=extend.none, border_color=color.new(yCol, bdTr), border_width=isAl and not zTd ? 2 : 1, bgcolor=color.new(yCol, bgTr), force_overlay=true))
+                    array.push(zLines, line.new(x1=xLeft, y1=mid, x2=xEnd, y2=mid, xloc=xloc.bar_index, extend=extend.none, color=color.new(yCol, zTd ? 70 : 38), style=line.style_dashed, width=1, force_overlay=true))
+                    array.push(zLabels, label.new(x=xEnd, y=mid, text=lblT, xloc=xloc.bar_index, yloc=yloc.price, color=color.new(yCol, zTd ? 55 : isAl ? 6 : 38), textcolor=color.rgb(28, 25, 23), style=label.style_label_left, size=size.tiny, force_overlay=true))
                     if isUp
                         upC := upC + 1
                     else
                         dnC := dnC + 1
 
 // Sağ üst canlı özet paneli
-var table hud = table.new(position.top_right, 2, 8, bgcolor=color.new(color.rgb(15, 23, 42), 10), border_color=color.new(color.rgb(71, 85, 105), 35), border_width=1)
+var table hud = table.new(position.top_right, 2, 8, bgcolor=color.new(color.rgb(15, 23, 42), 10), border_color=color.new(color.rgb(71, 85, 105), 35), border_width=1, force_overlay=true)
 if barstate.islast and i_showHud
     int   totT = strategy.closedtrades
     float wrP  = totT > 0 ? (float(strategy.wintrades) / float(totT)) * 100.0 : 0.0
@@ -590,7 +639,7 @@ if barstate.islast and i_showHud
         for k = 0 to array.size(zScArr) - 1
             if array.get(zScArr, k) >= i_minScore and array.get(zRkArr, k) <= i_maxRank
                 actZCnt := actZCnt + 1
-    table.cell(hud, 0, 0, "SuperFib CISD v2", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
+    table.cell(hud, 0, 0, "SuperFib CISD v3", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
     table.cell(hud, 1, 0, syminfo.ticker, text_color=color.white, text_size=size.small, text_halign=text.align_right)
     table.cell(hud, 0, 1, "Haftalık PWC / Yön", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
     table.cell(hud, 1, 1, (na(effPwc) ? "—" : str.tostring(effPwc, "0.0")) + " · " + dirTxt, text_color=dirCol, text_size=size.tiny, text_halign=text.align_right)
