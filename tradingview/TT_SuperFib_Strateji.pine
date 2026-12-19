@@ -1,58 +1,55 @@
 //@version=6
-strategy("SuperFib Ağırlıklı CISD Strateji (Zero Look-Ahead · 2026-12-18)", shorttitle="SuperFib Strateji", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+strategy("SuperFib Ağırlıklı CISD Strateji (Hızlı v6 · 2026-12-18)", shorttitle="SuperFib Strateji", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
-// SUPERFİB AĞIRLIKLI MOD + PWC TREND + CISD STRATEJİSİ (PINE SCRIPT v6)
-// - %100 Dinamik & Sıfır Look-Ahead: Her işlem günü yalnızca ÖNCEKİ kapanmış
-//   Günlük (63), Haftalık (156) ve Aylık (72) mumlarla Ağırlıklı SuperFib
+// SUPERFİB AĞIRLIKLI MOD + PWC TREND + CISD STRATEJİSİ (ÜCRETSİZ TV UYUMLU)
+// - %100 Dinamik & Sıfır Look-Ahead: Her hafta başında yalnızca ÖNCEKİ kapanmış
+//   Günlük (60), Haftalık (120) ve Aylık (60) mumlarla Ağırlıklı SuperFib
 //   bölgelerini (1-2-3 ağırlık · 3/2/1 güncellik) ve Haftalık PWC'yi hesaplar.
-// - Tüm enstrümanlarda otomatik çalışır: US Tech 100 (Spreadex), NDX, NQ1!,
-//   SPX, US 500, ES1!, NVDA, TSLA, QQQ, SMH — haftalık kopyala-yapıştır gerekmez!
-// - Önerilen grafik zaman dilimi: 5dk (veya 3dk / 1dk).
+// - Süper Hızlı 161-Bin Inline Motoru: Ücretsiz TradingView hesabında <1 sn!
+// - Önerilen zaman dilimi: 5dk (veya 3dk / 15dk).
 // ============================================================================
 
 const string G_SF   = "1. Ağırlıklı SuperFib Motoru"
 float  i_minScore   = input.float(4.0, "Minimum Bölge Skoru", minval=1.0, maxval=12.0, step=0.5, group=G_SF, tooltip="60 günlük 4-endeks testinde 4.0–5.0 en dengeli ve yüksek getirili eşiktir.")
-int    i_maxRank    = input.int(16, "Kullanılacak En Güçlü Bölge (Top N)", minval=4, maxval=24, step=1, group=G_SF, tooltip="Skora göre sıralı en güçlü N sarı bölge taranır (varsayılan 16; daha seçici için 12).")
-float  i_tolPct     = input.float(0.15, "Bölge Genişliği / Kernel (%)", minval=0.08, maxval=0.30, step=0.01, group=G_SF, tooltip="Orijinal Ağırlıklı SuperFib standart genişliği %0.15 (~NDX 40 puan).")
-float  i_bandPct    = input.float(10.0, "Hesaplama Bandı (±%)", minval=5.0, maxval=15.0, step=1.0, group=G_SF)
+int    i_maxRank    = input.int(16, "Kullanılacak En Güçlü Bölge (Top N)", minval=4, maxval=20, step=1, group=G_SF, tooltip="Skora göre sıralı en güçlü N sarı bölge taranır (varsayılan 16; daha seçici için 12).")
+float  i_tolPct     = input.float(0.15, "Bölge Genişliği (%)", minval=0.08, maxval=0.30, step=0.01, group=G_SF, tooltip="Orijinal Ağırlıklı SuperFib standart genişliği %0.15 (~NDX 40 puan).")
+int    i_maxWeeks   = input.int(26, "Backtest Penceresi (Son N Hafta · 0=Tümü)", minval=0, maxval=104, step=4, group=G_SF, tooltip="Ücretsiz TradingView hızı için varsayılan son 26 hafta (~6 ay). 5dk grafikte zaten tüm görünür geçmişi kapsar.")
 
 const string G_ENT  = "2. Giriş & Yön Kuralları"
-string i_entryMode  = input.string("CISD (Yapı Değişimi — Önerilen)", "Onay Tipi", options=["CISD (Yapı Değişimi — Önerilen)", "Güçlü Red Mumu", "Bölge Reclaim"], group=G_ENT, tooltip="CISD: Sarı bölge teması sonrası ters mum gövdesi/tepesi kırılınca girer (en yüksek kâr ve Profit Factor).")
-int    i_cisdBars   = input.int(3, "CISD Onay Penceresi (Mum)", minval=1, maxval=8, step=1, group=G_ENT, tooltip="Bölgeye temas ettikten sonra en fazla kaç mum içinde CISD onayı beklensin?")
+string i_entryMode  = input.string("CISD (Yapı Değişimi — Önerilen)", "Onay Tipi", options=["CISD (Yapı Değişimi — Önerilen)", "Güçlü Red Mumu", "Bölge Reclaim"], group=G_ENT, tooltip="CISD: Sarı bölge teması sonrası ters mum gövdesi/tepesi kırılınca girer.")
+int    i_cisdBars   = input.int(3, "CISD Onay Penceresi (Mum)", minval=1, maxval=8, step=1, group=G_ENT)
 bool   i_pwcOnly    = input.bool(true, "Sadece PWC Trend Yönünde İşlem Aç", group=G_ENT, tooltip="1 NUMARALI FİLTRE: Fiyat PWC üstündeyse sadece Long, PWC altındaysa sadece Short arar.")
-bool   i_onePerZone = input.bool(false, "Gün İçinde Bölge Başına Maks 1 İşlem", group=G_ENT, tooltip="Açıldığında aynı sarı bölgeden gün içinde 2. kez işlem açmaz (daha düşük Drawdown, daha az işlem).")
-string i_sessMode   = input.string("NY AM + Öğle (17:30–21:30 TR)", "İşlem Saati (NY ET)", options=["NY AM + Öğle (17:30–21:30 TR)", "Sadece NY AM (17:30–19:30 TR)", "Tam RTH (17:30–23:00 TR)", "Tüm Saatler (7/24)"], group=G_ENT, tooltip="NY PM (21:30 TR sonrası) 60 günde negatif çalıştığı için varsayılan olarak hariç tutulur.")
+bool   i_onePerZone = input.bool(false, "Gün İçinde Bölge Başına Maks 1 İşlem", group=G_ENT, tooltip="Açıldığında aynı sarı bölgeden gün içinde 2. kez işlem açmaz (daha düşük Drawdown).")
+string i_sessMode   = input.string("NY AM + Öğle (17:30–21:30 TR)", "İşlem Saati (NY ET)", options=["NY AM + Öğle (17:30–21:30 TR)", "Sadece NY AM (17:30–19:30 TR)", "Tam RTH (17:30–23:00 TR)", "Tüm Saatler (7/24)"], group=G_ENT)
 
 const string G_RISK = "3. Risk, Stop & Kâr Al Yönetimi"
-string i_stopMode   = input.string("Yapısal Fitil Stop (Önerilen)", "Stop Loss Tipi", options=["Yapısal Fitil Stop (Önerilen)", "Sabit Yüzde Stop"], group=G_RISK, tooltip="Yapısal Stop: Temas/süpürme fitilinin hemen ötesine koyar ve Min–Maks % aralığında güvenli sınırlar.")
+string i_stopMode   = input.string("Yapısal Fitil Stop (Önerilen)", "Stop Loss Tipi", options=["Yapısal Fitil Stop (Önerilen)", "Sabit Yüzde Stop"], group=G_RISK)
 float  i_minSlPct   = input.float(0.14, "Yapısal Stop: Minimum Mesafe (%)", minval=0.05, maxval=0.50, step=0.02, group=G_RISK)
 float  i_maxSlPct   = input.float(0.32, "Yapısal Stop: Maksimum Mesafe (%)", minval=0.15, maxval=1.00, step=0.02, group=G_RISK)
 float  i_slBufPct   = input.float(0.03, "Yapısal Stop: Fitil Payı (%)", minval=0.00, maxval=0.15, step=0.01, group=G_RISK)
 float  i_fixSlPct   = input.float(0.20, "Sabit Stop Mesafesi (%)", minval=0.08, maxval=0.80, step=0.02, group=G_RISK)
-float  i_tpR        = input.float(2.5, "Ana Hedef (R:R Çarpanı)", minval=1.0, maxval=5.0, step=0.25, group=G_RISK, tooltip="4 endekste en yüksek toplam R ve Profit Factor 2.5R ile elde edildi (daha yüksek win rate için 2.0 veya 1.5 seçebilirsin).")
-bool   i_usePartial = input.bool(false, "Kademeli Kâr Al (%50 TP1 + Stop Girişe)", group=G_RISK, tooltip="Açıldığında TP1'de pozisyonun yarısını kapatır ve kalanı için stopu giriş fiyatına (Breakeven) çeker (en az 2 birim pozisyonda aktiftir).")
+float  i_tpR        = input.float(2.5, "Ana Hedef (R:R Çarpanı)", minval=1.0, maxval=5.0, step=0.25, group=G_RISK)
+bool   i_usePartial = input.bool(false, "Kademeli Kâr Al (%50 TP1 + Stop Girişe)", group=G_RISK)
 float  i_tp1R       = input.float(1.5, "TP1 Hedefi (R:R · Kademeli Açıksa)", minval=0.75, maxval=3.0, step=0.25, group=G_RISK)
 int    i_maxDayLoss = input.int(2, "Günlük Maks Stop Limiti (0 = Sınırsız)", minval=0, maxval=10, step=1, group=G_RISK)
 int    i_cooldown   = input.int(2, "İşlem Sonrası Bekleme (Mum)", minval=0, maxval=20, step=1, group=G_RISK)
 bool   i_eodClose   = input.bool(true, "Gün Sonu Pozisyon Kapat (15:50 ET / 23:50 TR)", group=G_RISK)
 
-const string G_SIZE = "4. Pozisyon Boyutu & Tarih Filtresi"
-string i_sizeMode   = input.string("Sabit Risk ($)", "Boyutlandırma", options=["Sabit Risk ($)", "Sabit Miktar (Birim/Kontrat)"], group=G_SIZE, tooltip="Sabit Risk ($1000) modunda her 1R stop = ~$1000 olur; Strategy Tester'daki Net Kâr'ı doğrudan R cinsinden okursun.")
+const string G_SIZE = "4. Pozisyon Boyutu"
+string i_sizeMode   = input.string("Sabit Risk ($)", "Boyutlandırma", options=["Sabit Risk ($)", "Sabit Miktar (Birim/Kontrat)"], group=G_SIZE, tooltip="Sabit Risk ($1000) modunda her 1R stop = ~$1000 olur; Net Kâr doğrudan R cinsinden okunur.")
 float  i_riskUsd    = input.float(1000.0, "İşlem Başı Risk ($)", minval=50.0, maxval=50000.0, step=50.0, group=G_SIZE)
 float  i_fixedQty   = input.float(1.0, "Sabit Miktar", minval=1.0, maxval=1000.0, step=1.0, group=G_SIZE)
-bool   i_useDate    = input.bool(false, "Başlangıç Tarihi Filtresi Kullan", group=G_SIZE)
-int    i_startTime  = input.time(timestamp("2025-01-01 00:00"), "Backtest Başlangıç Tarihi", group=G_SIZE)
 
 const string G_VIS  = "5. Görünüm & Bilgi Paneli"
 bool   i_drawZones  = input.bool(true, "Aktif Sarı SuperFib Bölgelerini Çiz", group=G_VIS)
-int    i_drawMaxZ   = input.int(12, "Grafikte Gösterilecek Bölge Sayısı", minval=4, maxval=24, step=1, group=G_VIS)
+int    i_drawMaxZ   = input.int(12, "Grafikte Gösterilecek Bölge Sayısı", minval=4, maxval=20, step=1, group=G_VIS)
 bool   i_drawPwc    = input.bool(true, "Haftalık PWC Çizgisini Göster", group=G_VIS)
 bool   i_drawSLTP   = input.bool(true, "İşlem Stop / Hedef Çizgilerini Göster", group=G_VIS)
 bool   i_showHud    = input.bool(true, "Sağ Üst Canlı Özet Paneli", group=G_VIS)
 
 // ============================================================================
-// BÖLÜM 1: SIFIR LOOK-AHEAD HTF VERİ TOPLAYICI (D: 63 · W: 156 · M: 72)
+// BÖLÜM 1: HAFİF SIFIR LOOK-AHEAD HTF VERİ TOPLAYICI (D: 60 · W: 120 · M: 60)
 // ============================================================================
 type BarPack
     array<float> hs
@@ -71,35 +68,24 @@ f_collect_prev_hl(simple int maxBars) =>
         if array.size(hs) > maxBars
             array.pop(hs)
             array.pop(ls)
-    BarPack.new(array.copy(hs), array.copy(ls), close[1], time)
+    bool keep = year >= 2024
+    BarPack.new(keep ? array.copy(hs) : array.new<float>(), keep ? array.copy(ls) : array.new<float>(), close[1], time)
 
-// Resmi Pine v6 non-repainting kalıbı: içeride sadece [1] (kapanmış mumlar) + lookahead_on
-BarPack dPack = request.security(syminfo.tickerid, "D", f_collect_prev_hl(63),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
-BarPack wPack = request.security(syminfo.tickerid, "W", f_collect_prev_hl(156), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
-BarPack mPack = request.security(syminfo.tickerid, "M", f_collect_prev_hl(72),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+BarPack dPack = request.security(syminfo.tickerid, "D", f_collect_prev_hl(60),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+BarPack wPack = request.security(syminfo.tickerid, "W", f_collect_prev_hl(120), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+BarPack mPack = request.security(syminfo.tickerid, "M", f_collect_prev_hl(60),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
 
-float effPwc    = not na(wPack) ? wPack.refClose : na
-float dayAnchor = not na(dPack) ? dPack.refClose : na
-int   curDayId  = not na(dPack) ? dPack.barTime  : na
+float effPwc   = not na(wPack) ? wPack.refClose : na
+int   curWkId  = not na(wPack) ? wPack.barTime  : na
+int   curDayId = not na(dPack) ? dPack.barTime  : na
 
 // ============================================================================
-// BÖLÜM 2: DİNAMİK AĞIRLIKLI SUPERFİB MOTORU (O(1) ARALIKLI KERNEL SCATTER)
+// BÖLÜM 2: SÜPER HIZLI HAFTALIK AĞIRLIKLI SUPERFİB MOTORU (161-BIN INLINE)
 // ============================================================================
-const int GRID_N = 401
+const int   GRID_N   = 161
+const float BAND_PCT = 8.0
 
-f_add_proj_kernel(array<float> dens, float projPx, float recW, float loB, float stepB, float tolFrac) =>
-    float kr = projPx * tolFrac
-    if kr > 0.0
-        int gStart = math.max(0, math.ceil((projPx - kr - loB) / stepB))
-        int gEnd   = math.min(GRID_N - 1, math.floor((projPx + kr - loB) / stepB))
-        if gStart <= gEnd
-            for g = gStart to gEnd
-                float gp = loB + float(g) * stepB
-                float kw = 1.0 - math.abs(gp - projPx) / kr
-                if kw > 0.0
-                    array.set(dens, g, array.get(dens, g) + kw * recW)
-
-f_scatter_tf(array<float> hs, array<float> ls, simple int w1, simple int w2, simple int w3, float loB, float hiB, float stepB, float padB, float tolFrac) =>
+f_scatter_fast(array<float> hs, array<float> ls, simple int w1, simple int w2, simple int w3, float loB, float hiB, float invStep, float padB) =>
     array<float> dens = array.new<float>(GRID_N, 0.0)
     int nBars = math.min(array.size(hs), w3)
     if nBars > 0
@@ -108,20 +94,48 @@ f_scatter_tf(array<float> hs, array<float> ls, simple int w1, simple int w2, sim
             float bl  = array.get(ls, i)
             float rng = bh - bl
             if not na(rng) and rng > 0.0
-                float recW = i < w1 ? 3.0 : i < w2 ? 2.0 : 1.0
+                float rw   = i < w1 ? 3.0 : i < w2 ? 2.0 : 1.0
                 float midP = (bh + bl) * 0.5
                 if midP >= loB - padB and midP <= hiB + padB
-                    f_add_proj_kernel(dens, midP, recW, loB, stepB, tolFrac)
+                    float fm  = (midP - loB) * invStep
+                    int   g0m = math.floor(fm)
+                    float frm = fm - float(g0m)
+                    if g0m >= 0 and g0m < GRID_N
+                        array.set(dens, g0m, array.get(dens, g0m) + (1.0 - frm) * rw)
+                    if g0m + 1 >= 0 and g0m + 1 < GRID_N
+                        array.set(dens, g0m + 1, array.get(dens, g0m + 1) + frm * rw)
                 int uStart = math.max(4, math.ceil(((loB - padB - bh) / rng) * 4.0))
-                int uEnd   = math.min(24, math.floor(((hiB + padB - bh) / rng) * 4.0))
+                int uEnd   = math.min(20, math.floor(((hiB + padB - bh) / rng) * 4.0))
                 if uStart <= uEnd
                     for ki = uStart to uEnd
-                        f_add_proj_kernel(dens, bh + rng * (float(ki) * 0.25), recW, loB, stepB, tolFrac)
+                        float up = bh + rng * (float(ki) * 0.25)
+                        float fu = (up - loB) * invStep
+                        int   g0 = math.floor(fu)
+                        float fr = fu - float(g0)
+                        if g0 >= 0 and g0 < GRID_N
+                            array.set(dens, g0, array.get(dens, g0) + (1.0 - fr) * rw)
+                        if g0 + 1 >= 0 and g0 + 1 < GRID_N
+                            array.set(dens, g0 + 1, array.get(dens, g0 + 1) + fr * rw)
+                        if g0 - 1 >= 0 and g0 - 1 < GRID_N and fr < 0.5
+                            array.set(dens, g0 - 1, array.get(dens, g0 - 1) + (0.5 - fr) * rw)
+                        if g0 + 2 >= 0 and g0 + 2 < GRID_N and fr > 0.5
+                            array.set(dens, g0 + 2, array.get(dens, g0 + 2) + (fr - 0.5) * rw)
                 int lStart = math.max(1, math.ceil(((bl - (hiB + padB)) / rng) * 4.0))
-                int lEnd   = math.min(24, math.floor(((bl - (loB - padB)) / rng) * 4.0))
+                int lEnd   = math.min(20, math.floor(((bl - (loB - padB)) / rng) * 4.0))
                 if lStart <= lEnd
                     for ki = lStart to lEnd
-                        f_add_proj_kernel(dens, bl - rng * (float(ki) * 0.25), recW, loB, stepB, tolFrac)
+                        float lp  = bl - rng * (float(ki) * 0.25)
+                        float fl  = (lp - loB) * invStep
+                        int   g0l = math.floor(fl)
+                        float frl = fl - float(g0l)
+                        if g0l >= 0 and g0l < GRID_N
+                            array.set(dens, g0l, array.get(dens, g0l) + (1.0 - frl) * rw)
+                        if g0l + 1 >= 0 and g0l + 1 < GRID_N
+                            array.set(dens, g0l + 1, array.get(dens, g0l + 1) + frl * rw)
+                        if g0l - 1 >= 0 and g0l - 1 < GRID_N and frl < 0.5
+                            array.set(dens, g0l - 1, array.get(dens, g0l - 1) + (0.5 - frl) * rw)
+                        if g0l + 2 >= 0 and g0l + 2 < GRID_N and frl > 0.5
+                            array.set(dens, g0l + 2, array.get(dens, g0l + 2) + (frl - 0.5) * rw)
     dens
 
 f_znorm_pos(array<float> arr) =>
@@ -142,22 +156,23 @@ f_znorm_pos(array<float> arr) =>
                 array.set(out, i, zv)
     out
 
-f_recompute_weighted(BarPack dP, BarPack wP, BarPack mP, float anchorPx, float tolPct, float bandPct, array<float> outLo, array<float> outHi, array<float> outSc, array<int> outRk, array<string> outTf, array<bool> outTraded) =>
+f_recompute_weighted(BarPack dP, BarPack wP, BarPack mP, float anchorPx, float tolPct, array<float> outLo, array<float> outHi, array<float> outSc, array<int> outRk, array<string> outTf, array<bool> outTraded) =>
     array.clear(outLo)
     array.clear(outHi)
     array.clear(outSc)
     array.clear(outRk)
     array.clear(outTf)
     array.clear(outTraded)
-    if anchorPx > 0.0 and array.size(dP.hs) >= 10
+    if anchorPx > 0.0 and array.size(wP.hs) >= 10
         float tolFrac = tolPct / 100.0
-        float loB     = anchorPx * (1.0 - bandPct / 100.0)
-        float hiB     = anchorPx * (1.0 + bandPct / 100.0)
+        float loB     = anchorPx * (1.0 - BAND_PCT / 100.0)
+        float hiB     = anchorPx * (1.0 + BAND_PCT / 100.0)
         float stepB   = (hiB - loB) / float(GRID_N - 1)
+        float invStep = 1.0 / stepB
         float padB    = hiB * tolFrac
-        array<float> zD = f_znorm_pos(f_scatter_tf(dP.hs, dP.ls, 21, 42, 63,  loB, hiB, stepB, padB, tolFrac))
-        array<float> zW = f_znorm_pos(f_scatter_tf(wP.hs, wP.ls, 52, 104, 156, loB, hiB, stepB, padB, tolFrac))
-        array<float> zM = f_znorm_pos(f_scatter_tf(mP.hs, mP.ls, 48, 60, 72,  loB, hiB, stepB, padB, tolFrac))
+        array<float> zD = f_znorm_pos(f_scatter_fast(dP.hs, dP.ls, 20, 40, 60,  loB, hiB, invStep, padB))
+        array<float> zW = f_znorm_pos(f_scatter_fast(wP.hs, wP.ls, 48, 96, 120, loB, hiB, invStep, padB))
+        array<float> zM = f_znorm_pos(f_scatter_fast(mP.hs, mP.ls, 36, 48, 60,  loB, hiB, invStep, padB))
         array<float> tot = array.new<float>(GRID_N, 0.0)
         for i = 0 to GRID_N - 1
             array.set(tot, i, 3.0 * array.get(zM, i) + 2.0 * array.get(zW, i) + 1.0 * array.get(zD, i))
@@ -210,7 +225,7 @@ f_recompute_weighted(BarPack dP, BarPack wP, BarPack mP, float anchorPx, float t
                     array.push(outRk, rkNum)
                     array.push(outTf, domTf)
                     array.push(outTraded, false)
-                    if rkNum >= 24
+                    if rkNum >= 20
                         break
     true
 
@@ -220,12 +235,14 @@ var array<float>  zScArr    = array.new<float>()
 var array<int>    zRkArr    = array.new<int>()
 var array<string> zTfArr    = array.new<string>()
 var array<bool>   zTrdArr   = array.new<bool>()
+var int           lastWkId  = na
 var int           lastDayId = na
 var float         calcAnc   = na
 
-bool inDateRange = not i_useDate or time >= i_startTime
-bool newDayTrig  = not na(curDayId) and (na(lastDayId) or curDayId != lastDayId)
-bool driftTrig   = not na(calcAnc) and calcAnc > 0.0 and math.abs(close - calcAnc) / calcAnc >= 0.035
+bool inCalcWin  = i_maxWeeks == 0 or (last_bar_time - time) <= i_maxWeeks * 604800000
+bool newWkTrig  = not na(curWkId) and (na(lastWkId) or curWkId != lastWkId)
+bool newDayTrig = not na(curDayId) and (na(lastDayId) or curDayId != lastDayId)
+bool driftTrig  = not na(calcAnc) and calcAnc > 0.0 and math.abs(close - calcAnc) / calcAnc >= 0.04
 
 // Günlük durum sıfırlama
 var int   dayLosses    = 0
@@ -243,19 +260,23 @@ var float pendSSw      = na
 var int   pendSZIdx    = -1
 
 if newDayTrig
+    lastDayId   := curDayId
     dayLosses   := 0
     pendLActive := false
     pendSActive := false
+    int tzn = array.size(zTrdArr)
+    if tzn > 0
+        for ti = 0 to tzn - 1
+            array.set(zTrdArr, ti, false)
 
-if inDateRange and not na(dPack) and not na(wPack) and not na(mPack) and (newDayTrig or driftTrig)
-    float useAnc = driftTrig and not newDayTrig ? close : (not na(dayAnchor) and dayAnchor > 0.0 ? dayAnchor : close)
-    f_recompute_weighted(dPack, wPack, mPack, useAnc, i_tolPct, i_bandPct, zLoArr, zHiArr, zScArr, zRkArr, zTfArr, zTrdArr)
-    lastDayId   := curDayId
+if inCalcWin and not na(dPack) and not na(wPack) and not na(mPack) and (newWkTrig or driftTrig)
+    float useAnc = driftTrig and not newWkTrig ? close : (not na(effPwc) and effPwc > 0.0 ? effPwc : close)
+    f_recompute_weighted(dPack, wPack, mPack, useAnc, i_tolPct, zLoArr, zHiArr, zScArr, zRkArr, zTfArr, zTrdArr)
+    lastWkId    := curWkId
     calcAnc     := useAnc
     pendLActive := false
     pendSActive := false
 
-// Kapanan işlemleri izle (günlük kayıp limiti + bekleme süresi)
 if strategy.closedtrades > prevClosed
     for ci = prevClosed to strategy.closedtrades - 1
         if strategy.closedtrades.profit(ci) < 0.0
@@ -272,9 +293,9 @@ bool inAm  = not na(time(timeframe.period, "0930-1130:23456", "America/New_York"
 bool inRth = not na(time(timeframe.period, "0930-1500:23456", "America/New_York"))
 bool inSess = i_sessMode == "Tüm Saatler (7/24)" ? true : i_sessMode == "Sadece NY AM (17:30–19:30 TR)" ? inAm : i_sessMode == "Tam RTH (17:30–23:00 TR)" ? inRth : inAmL
 
-int  nyH     = hour(time, "America/New_York")
-int  nyM     = minute(time, "America/New_York")
-bool isEod   = i_eodClose and (nyH == 15 and nyM >= 50)
+int  nyH   = hour(time, "America/New_York")
+int  nyM   = minute(time, "America/New_York")
+bool isEod = i_eodClose and (nyH == 15 and nyM >= 50)
 
 var float actEntry = na
 var float actSL    = na
@@ -283,7 +304,6 @@ var float actTP2   = na
 var float actQty   = 0.0
 var bool  tp1Done  = false
 
-// Pozisyon kapandıysa çizgi state'lerini temizle
 if strategy.position_size == 0
     actEntry := na
     actSL    := na
@@ -292,11 +312,9 @@ if strategy.position_size == 0
     actQty   := 0.0
     tp1Done  := false
 
-// Gün sonu kapatma (EOD Flatten)
 if isEod and strategy.position_size != 0
     strategy.close_all(comment="EOD Kapanış")
 
-// Açık pozisyon Kademeli TP1 -> Breakeven takibi
 if strategy.position_size > 0
     actEntry := strategy.position_avg_price
     if i_usePartial and actQty >= 2.0 and not tp1Done and not na(actTP1) and high >= actTP1
@@ -312,7 +330,7 @@ if strategy.position_size < 0
 // ============================================================================
 // BÖLÜM 4: SİNYAL MOTORU (AĞIRLIKLI SUPERFİB + PWC TREND + CISD / RED / RECLAIM)
 // ============================================================================
-bool canTrade = inDateRange and inSess and not isEod and strategy.position_size == 0 and (bar_index - lastExitBar >= i_cooldown) and (i_maxDayLoss == 0 or dayLosses < i_maxDayLoss) and array.size(zLoArr) > 0 and not na(effPwc)
+bool canTrade = inCalcWin and inSess and not isEod and strategy.position_size == 0 and (bar_index - lastExitBar >= i_cooldown) and (i_maxDayLoss == 0 or dayLosses < i_maxDayLoss) and array.size(zLoArr) > 0 and not na(effPwc)
 
 bool allowL = not i_pwcOnly or close > effPwc
 bool allowS = not i_pwcOnly or close < effPwc
@@ -329,7 +347,6 @@ int   sigDir   = 0
 float sigSwPx  = na
 int   sigZIdx  = -1
 
-// 1) Bekleyen CISD onayını kontrol et
 if canTrade and useCisd
     if pendLActive
         if bar_index <= pendLExp and allowL
@@ -352,7 +369,6 @@ if canTrade and useCisd
         else if bar_index > pendSExp or not allowS
             pendSActive := false
 
-// 2) Aktif Ağırlıklı SuperFib bölgelerinde taze temas tara
 if canTrade and sigDir == 0
     int zn = array.size(zLoArr)
     for zi = 0 to zn - 1
@@ -413,7 +429,6 @@ if canTrade and sigDir == 0
                     sigZIdx := zi
                     break
 
-// 3) Emri ve anında koruyucu SL / TP braketini gönder (sonraki mum açılışında dolar)
 if sigDir != 0 and sigZIdx >= 0 and sigZIdx < array.size(zTrdArr)
     array.set(zTrdArr, sigZIdx, true)
     float estEnt = close
@@ -461,7 +476,6 @@ plot(i_drawSLTP and inPos and i_usePartial and actQty >= 2.0 and not tp1Done ? a
 fill(pEnt, pTP2, color=color.new(color.rgb(22, 163, 74), 90), title="Kâr Alanı")
 fill(pEnt, pSL,  color=color.new(color.rgb(220, 38, 38), 90), title="Risk Alanı")
 
-// Canlı sarı bölgeleri yalnızca son mumda çiz (0 kasma)
 var array<box>   zBoxes  = array.new<box>()
 var array<line>  zLines  = array.new<line>()
 var array<label> zLabels = array.new<label>()
@@ -510,7 +524,6 @@ if barstate.islast and bar_index != drawBar
                     else
                         dnC := dnC + 1
 
-// Sağ üst canlı özet paneli
 var table hud = table.new(position.top_right, 2, 7, bgcolor=color.new(color.rgb(15, 23, 42), 10), border_color=color.new(color.rgb(71, 85, 105), 35), border_width=1)
 if barstate.islast and i_showHud
     int   totT = strategy.closedtrades
