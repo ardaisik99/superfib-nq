@@ -112,6 +112,7 @@ function formatWeightedBatchCalls(
     const slice = zones.slice(i, i + CHUNK);
     const los = slice.map((z) => z.zoneLow.toFixed(safeDecimals)).join(', ');
     const his = slice.map((z) => z.zoneHigh.toFixed(safeDecimals)).join(', ');
+    const scs = slice.map((z) => (Number.isFinite(z.score) ? z.score.toFixed(2) : '0.00')).join(', ');
     const rks = slice.map((z) => z.rank).join(', ');
     const tgs = slice
       .map((z) => {
@@ -123,7 +124,7 @@ function formatWeightedBatchCalls(
       })
       .join(', ');
     out.push(
-      `${indent}f_collect_wt_batch(wLo, wHi, wRk, wTg, array.from(${los}), array.from(${his}), array.from(${rks}), array.from(${tgs}), i_bandPct)`
+      `${indent}f_collect_wt_batch(wLo, wHi, wSc, wRk, wTg, array.from(${los}), array.from(${his}), array.from(${scs}), array.from(${rks}), array.from(${tgs}), i_bandPct, i_wtMinSc)`
     );
   }
   return out;
@@ -209,6 +210,9 @@ const string GRP_SYM  = "0. Enstrüman & Çalışma Modu"
 string i_symMode    = input.string("Otomatik (Grafik Sembolü)", "Enstrüman Seçimi", options=["Otomatik (Grafik Sembolü)", "NDX (^NDX · US Tech 100)", "NQ=F (CME NQ1!)", "SPX (^GSPC · US 500)", "ES=F (CME ES1!)", "NVDA", "TSLA", "QQQ", "SMH"], group=GRP_SYM, tooltip="Otomatik modda US Tech 100/NDX/NAS100 açarsan rolloversız Spot NDX verilerini, CME NQ1! açarsan vadeli NQ=F verilerini anında yükler.")
 bool   i_weightMode = input.bool(${defaultWeightMode}, "Ağırlık Modu (Sarı Geniş Bölgeler)", group=GRP_SYM, tooltip="Açıldığında sitemizdeki Ağırlıklı SuperFib (1-2-3 zaman dilimi ağırlıklı) geniş sarı bölgeleri gösterir. Kapalıyken klasik TT Modu çalışır.")
 int    i_wtTopN     = input.int(12, "Ağırlık Modu: Gösterilecek Bölge Sayısı", minval=4, maxval=45, step=1, group=GRP_SYM, tooltip="Canlı fiyata göre dinamik güncellenir: fiyat yükseldikçe/düştükçe üstten ve alttan dengeli şekilde en güçlü N sarı bölgeyi otomatik seçer.")
+float  i_wtMinSc    = input.float(4.0, "Ağırlık Modu: Minimum Skor Filtresi", minval=0.0, maxval=15.0, step=0.5, group=GRP_SYM, tooltip="60 günlük analizde Skor >= 4.0-5.0 üstü bölgeler net artı, zayıf bölgeler eksi üretti. Tüm bölgeleri görmek için 0.0 yap.")
+bool   i_wtFresh    = input.bool(true, "Ağırlık Modu: Gün İçi İlk Temas (Fresh) Takibi", group=GRP_SYM, tooltip="Gün içinde henüz test edilmemiş (İlk Temas) sarı bölgeleri canlı gösterir; fiyatın gün içinde test edip ayrıldığı bölgeleri soluklaştırıp [TEST EDİLDİ] yazar.")
+bool   i_wtPwcDir   = input.bool(true, "Ağırlık Modu: PWC Trend Yönü Etiketi (▲/▼)", group=GRP_SYM, tooltip="Fiyat PWC üstündeyken desteklere [▲ LONG YÖNÜ], PWC altındayken dirençlere [▼ SHORT YÖNÜ], trend tersinde kalanlara [PWC TERSİ] etiketi ekler.")
 bool   i_wtCenterLn = input.bool(true, "Ağırlık Modu: Bölge Orta Çizgisi", group=GRP_SYM, tooltip="Geniş sarı kutunun tam ortasından ince kesikli merkez çizgisi geçirir.")
 
 const string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
@@ -464,14 +468,16 @@ f_collect_batch(array<float> outPx, array<int> outPl, array<string> outTg, array
             array.push(outPl, poolId)
             array.push(outTg, array.get(tgs, i))
 
-f_collect_wt_batch(array<float> oLo, array<float> oHi, array<int> oRk, array<string> oTg, array<float> los, array<float> his, array<int> rks, array<string> tgs, float bandPct) =>
+f_collect_wt_batch(array<float> oLo, array<float> oHi, array<float> oSc, array<int> oRk, array<string> oTg, array<float> los, array<float> his, array<float> scs, array<int> rks, array<string> tgs, float bandPct, float minSc) =>
     for i = 0 to array.size(los) - 1
         float loV = array.get(los, i)
         float hiV = array.get(his, i)
+        float scV = array.get(scs, i)
         float mid = (loV + hiV) * 0.5
-        if math.abs(mid - close) / math.max(close, 1.0) * 100.0 <= bandPct
+        if scV >= minSc and math.abs(mid - close) / math.max(close, 1.0) * 100.0 <= bandPct
             array.push(oLo, loV)
             array.push(oHi, hiV)
+            array.push(oSc, scV)
             array.push(oRk, array.get(rks, i))
             array.push(oTg, array.get(tgs, i))
 
@@ -573,21 +579,34 @@ f_draw_zone(array<box> bxs, array<label> lbs, float zLo, float zHi, string txt, 
     array.push(bxs, bx)
     array.push(lbs, lb)
 
-f_draw_wt_zone(array<box> bxs, array<line> lns, array<label> lbs, float zLo, float zHi, string txt, color col, int rankNum, bool isPoi, bool drawCenter, int xEnd, bool usePill, string lsz) =>
-    bool isTop = rankNum <= 4 or isPoi
-    int  bgTr  = isTop ? 66 : 75
-    int  bdTr  = isTop ? 8  : 22
-    int  lw    = isTop ? 2  : 1
+f_draw_wt_zone(array<box> bxs, array<line> lns, array<label> lbs, float zLo, float zHi, string txt, color col, int rankNum, bool isPoi, bool isUsed, bool drawCenter, int xEnd, bool usePill, string lsz) =>
+    bool isTop = (rankNum <= 4 or isPoi) and not isUsed
+    int  bgTr  = isUsed ? 89 : isTop ? 66 : 75
+    int  bdTr  = isUsed ? 62 : isTop ? 8  : 22
+    int  lw    = isUsed ? 1  : isTop ? 2  : 1
     box bx = box.new(left=math.max(0, bar_index - 1), top=zHi, right=xEnd, bottom=zLo, xloc=xloc.bar_index, extend=extend.left, border_color=color.new(col, bdTr), border_width=lw, bgcolor=color.new(col, bgTr))
     array.push(bxs, bx)
     float mid = (zLo + zHi) * 0.5
     if drawCenter
-        line cln = line.new(x1=math.max(0, bar_index - 1), y1=mid, x2=xEnd, y2=mid, xloc=xloc.bar_index, extend=extend.left, color=color.new(col, 35), style=line.style_dashed, width=1)
+        line cln = line.new(x1=math.max(0, bar_index - 1), y1=mid, x2=xEnd, y2=mid, xloc=xloc.bar_index, extend=extend.left, color=color.new(col, isUsed ? 68 : 35), style=line.style_dashed, width=1)
         array.push(lns, cln)
-    color bg = usePill ? color.new(col, 6) : color.new(color.white, 100)
-    color fg = usePill ? color.rgb(28, 25, 23) : color.rgb(180, 115, 0)
+    color bg = usePill ? color.new(col, isUsed ? 58 : 6) : color.new(color.white, 100)
+    color fg = usePill ? (isUsed ? color.rgb(90, 82, 72) : color.rgb(28, 25, 23)) : color.rgb(180, 115, 0)
     label lb = label.new(x=xEnd, y=mid, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz)
     array.push(lbs, lb)
+
+f_wt_badges(float zLo, float zHi, string pHit, bool trackFresh, bool showPwcDir, float pwcVal, float dayH, float dayL) =>
+    float mid = (zLo + zHi) * 0.5
+    bool inZone = close >= zLo and close <= zHi
+    bool usedToday = trackFresh and not inZone and not na(dayH) and not na(dayL) and ((mid > close and dayH >= zLo) or (mid < close and dayL <= zHi))
+    string sfx = pHit != "" ? "  [" + pHit + "]" : ""
+    if showPwcDir and pwcVal > 0.0 and not inZone
+        bool isSup = mid < close
+        bool aligned = (isSup and close > pwcVal) or (not isSup and close < pwcVal)
+        sfx := sfx + (aligned ? (isSup ? "  [▲ LONG]" : "  [▼ SHORT]") : "  [PWC TERSİ]")
+    if usedToday
+        sfx := sfx + "  [TEST EDİLDİ]"
+    [sfx, usedToday]
 
 f_draw_fvg_refs(array<box> bxs, array<label> lbs, array<float> fLo, array<float> fHi, string tfLbl, color col, float bandPct, int xEnd) =>
     int fn = array.size(fLo)
@@ -602,7 +621,7 @@ f_draw_fvg_refs(array<box> bxs, array<label> lbs, array<float> fLo, array<float>
                 array.push(bxs, rbx)
                 array.push(lbs, rlb)
 
-f_sort_wt_live(array<float> wLoA, array<float> wHiA, array<int> wRkA, array<string> wTgA) =>
+f_sort_wt_live(array<float> wLoA, array<float> wHiA, array<float> wScA, array<int> wRkA, array<string> wTgA) =>
     int wn = array.size(wLoA)
     if wn >= 2
         array<float> pKeys = array.new<float>(wn, 0.0)
@@ -620,16 +639,19 @@ f_sort_wt_live(array<float> wLoA, array<float> wHiA, array<int> wRkA, array<stri
                 float  tk = array.get(pKeys, i)
                 float  tl = array.get(wLoA, i)
                 float  th = array.get(wHiA, i)
+                float  tc = array.get(wScA, i)
                 int    tr = array.get(wRkA, i)
                 string ts = array.get(wTgA, i)
                 array.set(pKeys, i, array.get(pKeys, best))
                 array.set(wLoA, i, array.get(wLoA, best))
                 array.set(wHiA, i, array.get(wHiA, best))
+                array.set(wScA, i, array.get(wScA, best))
                 array.set(wRkA, i, array.get(wRkA, best))
                 array.set(wTgA, i, array.get(wTgA, best))
                 array.set(pKeys, best, tk)
                 array.set(wLoA, best, tl)
                 array.set(wHiA, best, th)
+                array.set(wScA, best, tc)
                 array.set(wRkA, best, tr)
                 array.set(wTgA, best, ts)
     true
@@ -656,6 +678,7 @@ if doRedraw
 
 array<float>  wLo   = array.new<float>()
 array<float>  wHi   = array.new<float>()
+array<float>  wSc   = array.new<float>()
 array<int>    wRk   = array.new<int>()
 array<string> wTg   = array.new<string>()
 array<float>  allPx = array.new<float>()
@@ -671,7 +694,7 @@ int rightX = bar_index + i_rightBars
 if doRedraw and i_weightMode
     int wn = array.size(wLo)
     if wn > 0
-        f_sort_wt_live(wLo, wHi, wRk, wTg)
+        f_sort_wt_live(wLo, wHi, wSc, wRk, wTg)
         int halfCap = math.max(1, i_wtTopN / 2)
         int upDrawn = 0
         int dnDrawn = 0
@@ -685,8 +708,8 @@ if doRedraw and i_weightMode
             bool okDraw = not i_poiOnly or pHit != ""
             bool isUpW  = (zLo + zHi) * 0.5 >= close
             if okDraw and ((isUpW and upDrawn < halfCap) or (not isUpW and dnDrawn < halfCap))
-                string sfx = pHit != "" ? "  [" + pHit + "]" : ""
-                f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, zLo, zHi, array.get(wTg, wi) + sfx, i_colWt, array.get(wRk, wi), pHit != "", i_wtCenterLn, rightX, isPill, lblSize)
+                [sfx, isUsedZ] = f_wt_badges(zLo, zHi, pHit, i_wtFresh, i_wtPwcDir, effPwc, curDayH, curDayL)
+                f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, zLo, zHi, array.get(wTg, wi) + sfx, i_colWt, array.get(wRk, wi), pHit != "", isUsedZ, i_wtCenterLn, rightX, isPill, lblSize)
                 array.set(usedW, wi, true)
                 if isUpW
                     upDrawn += 1
@@ -698,8 +721,10 @@ if doRedraw and i_weightMode
             if not array.get(usedW, wi)
                 string pHit = array.get(poiArr, wi)
                 if not i_poiOnly or pHit != ""
-                    string sfx = pHit != "" ? "  [" + pHit + "]" : ""
-                    f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, array.get(wLo, wi), array.get(wHi, wi), array.get(wTg, wi) + sfx, i_colWt, array.get(wRk, wi), pHit != "", i_wtCenterLn, rightX, isPill, lblSize)
+                    float zLo2 = array.get(wLo, wi)
+                    float zHi2 = array.get(wHi, wi)
+                    [sfx2, isUsedZ2] = f_wt_badges(zLo2, zHi2, pHit, i_wtFresh, i_wtPwcDir, effPwc, curDayH, curDayL)
+                    f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, zLo2, zHi2, array.get(wTg, wi) + sfx2, i_colWt, array.get(wRk, wi), pHit != "", isUsedZ2, i_wtCenterLn, rightX, isPill, lblSize)
                     upDrawn += 1
 
 if doRedraw and not i_weightMode

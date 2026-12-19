@@ -32,6 +32,7 @@ import {
   BarChart2,
   Code2,
   Check,
+  Play,
 } from 'lucide-react';
 import {
   DensityProfile,
@@ -57,6 +58,7 @@ import {
   generateMultiSymbolPineScript,
   generateTradingViewPineScript,
 } from '../utils/pineGenerator';
+import { generateTradingViewStrategyPineScript } from '../utils/pineStrategyGenerator';
 
 type ChartTimeframe = '15m' | '1h' | '4h' | '1d' | '1wk' | '1mo';
 type ActiveTool = 'cursor' | 'measure' | 'hline';
@@ -186,6 +188,27 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   const [measure, setMeasure] = useState<MeasureState | null>(null);
   const [pineCopied, setPineCopied] = useState<string | null>(null);
   const [pineLoading, setPineLoading] = useState<boolean>(false);
+  const [stratCopied, setStratCopied] = useState<boolean>(false);
+
+  const handleCopyStrategyScript = async () => {
+    const asOfDate =
+      bars.length > 0 ? bars[bars.length - 1].date : new Date().toISOString().slice(0, 10);
+    const code = generateTradingViewStrategyPineScript(asOfDate);
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setStratCopied(true);
+    setTimeout(() => setStratCopied(false), 3000);
+  };
 
   const handleCopyPineScript = async () => {
     if (pineLoading) return;
@@ -864,6 +887,16 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
               <Code2 size={14} />
             )}
             <span>{pineLoading ? 'Hazırlanıyor…' : pineCopied || 'Pine Kodu'}</span>
+          </button>
+
+          <button
+            className={`ghost-btn ${stratCopied ? 'active' : ''}`}
+            onClick={handleCopyStrategyScript}
+            title="TradingView Strategy Tester için %100 dinamik & sıfır look-ahead Ağırlıklı SuperFib + PWC Trend + CISD alış/satış strateji kodunu (Pine v6) kopyala"
+            style={stratCopied ? { color: '#089981', background: '#ecfdf5' } : undefined}
+          >
+            {stratCopied ? <Check size={14} /> : <Play size={13} />}
+            <span>{stratCopied ? 'Strateji Kopyalandı' : 'TV Strateji'}</span>
           </button>
         </div>
 
