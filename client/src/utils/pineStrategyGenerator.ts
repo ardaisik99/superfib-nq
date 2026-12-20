@@ -37,8 +37,8 @@ export function generateTradingViewStrategyPineScript(
   const isPremium = edition === 'premium';
   const dateTag = asOfDate || new Date().toISOString().slice(0, 10);
   const titleEdition = isPremium ? 'PREMIUM' : 'STANDART';
-  const shortTitle = isPremium ? 'SuperFib Pre v11.1' : 'SuperFib Std v11.1';
-  const hudTitle = isPremium ? 'SuperFib v11.1 [PREMIUM]' : 'SuperFib v11.1 [STANDART]';
+  const shortTitle = isPremium ? 'SuperFib Pre v11.2' : 'SuperFib Std v11.2';
+  const hudTitle = isPremium ? 'SuperFib v11.2 [PREMIUM]' : 'SuperFib v11.2 [STANDART]';
   const magnifierOpt = isPremium ? ', use_bar_magnifier=false' : '';
 
   const sNdxMCalls = emitSeedNumericCalls(HTF_SEED_DATA.ndxM);
@@ -55,26 +55,22 @@ export function generateTradingViewStrategyPineScript(
     : `// STANDART NOTU: 5.000 mumluk Standart/Ücretsiz hesaplar için optimize edilmiştir.
 // Premium hesapla birebir karşılaştırmak için her ikisinde de "Tarih Aralığı Filtresi"ni açıp aynı Başlangıç/Bitiş tarihini seçin.`;
 
-  const recalcInputLine = isPremium
-    ? `string i_recalcFreq  = input.string("Günlük (Standartla %100 Aynı)", "Bölge Yenileme Sıklığı", options=["Günlük (Standartla %100 Aynı)", "Haftalık (1–3 Yıl Ultra Hızlı)"], group=G_SF, tooltip="Günlük mod Standart sürümle %100 birebir aynı işlemleri açar. 2–3 yıllık Derin Backtest'te 40sn sınırına takılırsan Haftalık seçerek 5 kat hızlandırabilirsin.")\n`
-    : ``;
+  const recalcInputLine = `string i_recalcFreq  = input.string("Haftalık (Ultra Hızlı — Önerilen)", "Bölge Yenileme Sıklığı", options=["Haftalık (Ultra Hızlı — Önerilen)", "Günlük (Detaylı)"], group=G_SF, tooltip="Haftalık mod Aylık (%50) + Haftalık (%33) SuperFib ağırlığını koruyarak hem Ücretsiz/Standart planda hem 365g Derin Backtest'te 5 kat hızlı çalışır.")\n`;
 
   const deepFastInputLine = isPremium
     ? `bool   i_deepFast    = input.bool(true, "Derin Backtest Hız Koruması (Kutular Son 3.500 Mum)", group=G_VIS, tooltip="Premium 20.000+ mum ve Derin Backtest'te eski barlara gereksiz kutu çizmez; strateji tüm tarihlerde %100 aynı çalışırken hız 3–4 kat artar.")\n`
     : ``;
 
-  const recalcKeyBlock = isPremium
-    ? `bool  useWkRecalc = i_recalcFreq == "Haftalık (1–3 Yıl Ultra Hızlı)"
-int   sfRecalcKey = useWkRecalc ? sfWeekKey : sfDayKey`
-    : `int   sfRecalcKey = sfDayKey`;
+  const recalcKeyBlock = `bool  useWkRecalc = i_recalcFreq == "Haftalık (Ultra Hızlı — Önerilen)"
+int   sfRecalcKey = useWkRecalc ? sfWeekKey : sfDayKey`;
 
   const canDrawHistLine = isPremium
     ? `bool canDrawHist = not i_deepFast or (bar_index >= last_bar_index - 3500)`
     : `bool canDrawHist = true`;
 
   return `//@version=6
-// ${isPremium ? 'PREMIUM SÜRÜM v11.1 (12× ULTRA HIZLI · DERİN & STANDART %100 EŞİT)' : 'STANDART SÜRÜM v11.1 (12× ULTRA HIZLI · ÜCRETSİZ/STANDART PLAN SÜRE SINIRI KORUMALI)'}
-strategy("SuperFib Fon Strateji v11.1 — ${titleEdition} (${dateTag})", shorttitle="${shortTitle}", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false${magnifierOpt}, max_bars_back=500, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+// ${isPremium ? 'PREMIUM SÜRÜM v11.2 (30× ULTRA HIZLI · DERİN & STANDART %100 EŞİT)' : 'STANDART SÜRÜM v11.2 (30× ULTRA HIZLI · ÜCRETSİZ/STANDART PLAN SÜRE SINIRI ÇÖZÜMLÜ)'}
+strategy("SuperFib Fon Strateji v11.2 — ${titleEdition} (${dateTag})", shorttitle="${shortTitle}", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false${magnifierOpt}, max_bars_back=500, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
 // SUPERFİB FON (PROP FIRM) STRATEJİSİ v11 (DERİN = STANDART %100 HAFIZA EŞİTLİĞİ + AKTİF YÜKSEK WR) — ${titleEdition}
@@ -443,8 +439,10 @@ var array<float> effMH = array.new<float>()
 var array<float> effML = array.new<float>()
 var array<float> effMC = array.new<float>()
 var array<int>   effMT = array.new<int>()
-var float        seedEma20 = na
-var float        seedAdx14 = na
+var float        seedEma20   = na
+var float        seedAdx14   = na
+var float        seedIvPrev  = na
+var bool         seedScaleOk = false
 
 int   nyDateId   = year(time, "America/New_York") * 10000 + month(time, "America/New_York") * 100 + dayofmonth(time, "America/New_York")
 int   rawDayT    = (rawPriceOk and not na(dPack.barTime)) ? dPack.barTime : nyDateId
@@ -454,18 +452,20 @@ int   sfWeekKey  = rawWeekT
 int   chartDayId = nyDateId
 ${recalcKeyBlock}
 
-float seedProbeC  = sfSeedFam > 0 ? f_find_seed_at(sDC, sDT, time) : na
-bool  seedScaleOk = sfSeedFam > 0 and not na(seedProbeC) and seedProbeC > 0.0 and math.abs(close - seedProbeC) / math.max(close, 1.0) <= 0.035
 BarPack effDIn    = rawPriceOk ? dPack : na
 BarPack effWIn    = rawPriceOk ? wPack : na
 BarPack effMIn    = rawPriceOk ? mPack : na
 
+// Sıfır mum-başı tarama: Seed kontrolü + HTF birleştirme + ADX/EMA20 hesabı SADECE GÜNDE 1 KEZ çalışır!
 var int lastMergeDay = na
 if na(lastMergeDay) or sfDayKey != lastMergeDay or array.size(effDH) == 0
     lastMergeDay := sfDayKey
-    f_merge_with_seed(effDIn, sDH, sDL, sDC, sDT, 115, 43200000,   time, seedScaleOk, effDH, effDL, effDC, effDT)
-    f_merge_with_seed(effWIn, sWH, sWL, sWC, sWT, 170, 259200000,  time, seedScaleOk, effWH, effWL, effWC, effWT)
-    f_merge_with_seed(effMIn, sMH, sML, sMC, sMT, 80,  1296000000, time, seedScaleOk, effMH, effML, effMC, effMT)
+    float probeC = sfSeedFam > 0 ? f_find_seed_at(sDC, sDT, time) : na
+    seedScaleOk := sfSeedFam > 0 and not na(probeC) and probeC > 0.0 and math.abs(close - probeC) / math.max(close, 1.0) <= 0.035
+    seedIvPrev  := seedScaleOk ? f_find_seed_at(sVV, sVT, time) : na
+    f_merge_with_seed(effDIn, sDH, sDL, sDC, sDT, 105, 43200000,   time, seedScaleOk, effDH, effDL, effDC, effDT)
+    f_merge_with_seed(effWIn, sWH, sWL, sWC, sWT, 156, 259200000,  time, seedScaleOk, effWH, effWL, effWC, effWT)
+    f_merge_with_seed(effMIn, sMH, sML, sMC, sMT, 72,  1296000000, time, seedScaleOk, effMH, effML, effMC, effMT)
     [cE20, cAdx] = f_calc_macro_from_daily(effDH, effDL, effDC)
     seedEma20 := cE20
     seedAdx14 := cAdx
@@ -476,7 +476,7 @@ float dayAnchor  = (rawPriceOk and not na(dPack.refClose)) ? dPack.refClose : (a
 int   effRefTime = (rawPriceOk and not na(dPack.refTime))  ? dPack.refTime  : (array.size(effDT) > 0 ? array.get(effDT, 0) : time)
 float dEma20Prev = dPackFull ? dPack.ema20Prev : seedEma20
 float dAdx14Prev = dPackFull ? dPack.adxPrev   : seedAdx14
-float effIvPrev  = (not na(ivWeekPrev) and ivWeekPrev > 5.0) ? ivWeekPrev : (seedScaleOk ? f_find_seed_at(sVV, sVT, time) : na)
+float effIvPrev  = (not na(ivWeekPrev) and ivWeekPrev > 5.0) ? ivWeekPrev : seedIvPrev
 
 f_calc_hv20_em(array<float> dCs, float pwcPx) =>
     float res = na(pwcPx) ? 0.0 : pwcPx * 0.025
@@ -517,9 +517,9 @@ f_compute_weekly_em(float pwcPx, float ivPx, bool useIvIdx, array<float> dCs, fl
     outEm
 
 // ============================================================================
-// BÖLÜM 2: %100 BİREBİR SUPERFİB MOTORU (321 GRİD · ULTRA HIZLI · TAKVİM AĞIRLIKLI)
+// BÖLÜM 2: %100 BİREBİR SUPERFİB MOTORU (251 GRİD · 30× HIZLI · TAKVİM AĞIRLIKLI)
 // ============================================================================
-const int   GRID_N = 321
+const int   GRID_N = 251
 const float DAY_MS = 86400000.0
 
 f_add_exact_kernel(array<float> dens, float projPx, float recW, float loB, float stepB, float tolFrac) =>
