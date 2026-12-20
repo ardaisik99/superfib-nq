@@ -29,8 +29,8 @@ export function generateTradingViewStrategyPineScript(
   const isPremium = edition === 'premium';
   const dateTag = asOfDate || new Date().toISOString().slice(0, 10);
   const titleEdition = isPremium ? 'PREMIUM' : 'STANDART';
-  const shortTitle = isPremium ? 'SuperFib Pre v9' : 'SuperFib Std v9';
-  const hudTitle = isPremium ? 'SuperFib v9 [PREMIUM]' : 'SuperFib v9 [STANDART]';
+  const shortTitle = isPremium ? 'SuperFib Pre v9.1' : 'SuperFib Std v9.1';
+  const hudTitle = isPremium ? 'SuperFib v9.1 [PREMIUM]' : 'SuperFib v9.1 [STANDART]';
   const magnifierOpt = isPremium ? ', use_bar_magnifier=false' : '';
 
   const premiumHeaderNote = isPremium
@@ -58,8 +58,8 @@ int   sfRecalcKey = useWkRecalc ? sfWeekKey : sfDayKey`
     : `bool canDrawHist = true`;
 
   return `//@version=6
-// ${isPremium ? 'PREMIUM SÜRÜM v9 (20.000+ Mum & 1–3 Yıllık Derin Backtest) — Standart ile %100 Aynı Sonuç İçin use_bar_magnifier=false' : 'STANDART SÜRÜM v9 (5.000 Mum) — Premium ile Aynı Tarihlerde %100 Birebir Senkronize'}
-strategy("SuperFib Fon Strateji v9 — ${titleEdition} (${dateTag})", shorttitle="${shortTitle}", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false${magnifierOpt}, max_bars_back=500, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+// ${isPremium ? 'PREMIUM SÜRÜM v9.1 (20.000+ Mum & 1–3 Yıllık Derin Backtest) — Standart ile %100 Aynı Sonuç İçin use_bar_magnifier=false' : 'STANDART SÜRÜM v9.1 (5.000 Mum) — Premium ile Aynı Tarihlerde %100 Birebir Senkronize'}
+strategy("SuperFib Fon Strateji v9.1 — ${titleEdition} (${dateTag})", shorttitle="${shortTitle}", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false${magnifierOpt}, max_bars_back=500, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
 // SUPERFİB FON (PROP FIRM) STRATEJİSİ v9 (1–3 YIL DERİN BACKTEST + MAKRO/CHOP KALKANI) — ${titleEdition}
@@ -73,7 +73,7 @@ ${premiumHeaderNote}
 // ============================================================================
 
 const string G_SF    = "1. SuperFib & Haftalık EM Motoru"
-string i_sfSrcMode   = input.string("Otomatik Resmi Endeks (NASDAQ:NDX / SP:SPX)", "SuperFib Veri Kaynağı", options=["Otomatik Resmi Endeks (NASDAQ:NDX / SP:SPX)", "TVC:NDX (TradingView Endeks)", "Grafik Sembolü (Broker Verisi)"], group=G_SF)
+string i_sfSrcMode   = input.string("Otomatik Resmi Endeks (NASDAQ:NDX / TVC:SPX)", "SuperFib Veri Kaynağı", options=["Otomatik Resmi Endeks (NASDAQ:NDX / TVC:SPX)", "TVC:NDX (TradingView Endeks)", "Grafik Sembolü (Broker Verisi)"], group=G_SF)
 ${recalcInputLine}float  i_minScore    = input.float(4.0, "Minimum Bölge Skoru", minval=1.0, maxval=12.0, step=0.5, group=G_SF)
 int    i_maxRank     = input.int(16, "Taranacak En Güçlü Bölge (Top N)", minval=4, maxval=28, step=1, group=G_SF)
 float  i_tolPct      = input.float(0.15, "Bölge Genişliği / Kernel (%)", minval=0.08, maxval=0.30, step=0.01, group=G_SF)
@@ -154,7 +154,7 @@ f_resolve_source(string modeStr) =>
     bool isFutNq  = str.contains(tk, "NQ1") or str.contains(tk, "NQ2") or str.contains(tk, "MNQ") or tk == "NQ" or str.startswith(tk, "NQH") or str.startswith(tk, "NQM") or str.startswith(tk, "NQU") or str.startswith(tk, "NQZ") or str.contains(ds, "E-MINI NASDAQ")
     bool isFutEs  = str.contains(tk, "ES1") or str.contains(tk, "ES2") or str.contains(tk, "MES") or tk == "ES" or str.startswith(tk, "ESH") or str.startswith(tk, "ESM") or str.startswith(tk, "ESU") or str.startswith(tk, "ESZ") or str.contains(ds, "E-MINI S&P")
     bool isNdxFam = isFutNq or str.contains(tk, "NDX") or str.contains(tk, "NAS100") or str.contains(tk, "US100") or str.contains(tk, "USTEC") or str.contains(tk, "TECH100") or str.contains(tk, "QQQ") or str.contains(ds, "US TECH 100") or str.contains(ds, "TECH 100") or str.contains(ds, "NASDAQ 100")
-    bool isSpxFam = isFutEs or str.contains(tk, "SPX") or str.contains(tk, "GSPC") or str.contains(tk, "US500") or str.contains(tk, "USA500") or str.contains(tk, "SP500") or str.contains(tk, "SPY") or str.contains(ds, "US 500") or str.contains(ds, "S&P 500")
+    bool isSpxFam = isFutEs or str.contains(tk, "SPX") or str.contains(tk, "GSPC") or str.contains(tk, "US500") or str.contains(tk, "USA500") or str.contains(tk, "SP500") or str.contains(tk, "SPY") or str.contains(ds, "US 500") or str.contains(ds, "S&P 500") or str.contains(ds, "S&P500") or str.contains(ds, "STANDARD & POOR")
     if isEq
         tSize := 0.01
     if isSpxFam
@@ -168,11 +168,11 @@ f_resolve_source(string modeStr) =>
         tSize  := 0.25
         volSym := "CBOE:VXN"
         useIv  := true
-    else if modeStr == "Otomatik Resmi Endeks (NASDAQ:NDX / SP:SPX)"
+    else if modeStr == "Otomatik Resmi Endeks (NASDAQ:NDX / TVC:SPX)"
         if not isFutNq and isNdxFam and not str.contains(tk, "QQQ")
             res := "NASDAQ:NDX"
         else if not isFutEs and isSpxFam and not str.contains(tk, "SPY")
-            res := "SP:SPX"
+            res := "TVC:SPX"
     [res, tSize, volSym, useIv]
 
 [sfSourceSym, sfTickSize, emVolSym, emUseIv] = f_resolve_source(i_sfSrcMode)
@@ -223,18 +223,20 @@ f_collect_htf(simple int maxBars) =>
     BarPack.new(array.copy(hs), array.copy(ls), array.copy(cs), array.copy(ts), close[1], time_close[1], time, high, low, close, time_close, e20Now[1], adxNow[1])
 
 // Resmi Endeks + Grafik Sembolü yedekli HTF çağrısı (6 Yıl Aylık + 3 Yıl Haftalık + 90g Günlük · %100 non-repainting [1])
-BarPack dPackRaw = request.security(sfSourceSym, "D", f_collect_htf(75),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
-BarPack wPackRaw = request.security(sfSourceSym, "W", f_collect_htf(170), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
-BarPack mPackRaw = request.security(sfSourceSym, "M", f_collect_htf(80),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+BarPack dPackRaw = request.security(sfSourceSym, "D", f_collect_htf(75),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+BarPack wPackRaw = request.security(sfSourceSym, "W", f_collect_htf(170), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+BarPack mPackRaw = request.security(sfSourceSym, "M", f_collect_htf(80),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
 
 BarPack dPackLoc = request.security(syminfo.tickerid, "D", f_collect_htf(75),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
 BarPack wPackLoc = request.security(syminfo.tickerid, "W", f_collect_htf(170), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
 BarPack mPackLoc = request.security(syminfo.tickerid, "M", f_collect_htf(80),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
 
 // Sıfır Look-Ahead Haftalık Opsiyon Implied Volatility (CBOE:VXN / CBOE:VIX önceki Cuma kapanışı [1] — tüm hafta sabit!)
-[ivWeekPrev, ivWeekCur] = request.security(emVolSym, "W", [close[1], close], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+[ivWeekPrev, ivWeekCur] = request.security(emVolSym, "W", [close[1], close], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
 
-bool useRawOk    = not na(dPackRaw) and array.size(dPackRaw.hs) >= 10 and not na(wPackRaw) and not na(mPackRaw)
+// Resmi endeks erişilemezse, PWC boşsa veya broker CFD fiyatı resmi endeksten >%2.5 farklıysa otomatik grafik sembolüne düş!
+bool rawPriceOk  = not na(dPackRaw) and not na(dPackRaw.refClose) and dPackRaw.refClose > 0.0 and math.abs(close - dPackRaw.refClose) / math.max(close, 1.0) <= 0.025
+bool useRawOk    = rawPriceOk and array.size(dPackRaw.hs) >= 10 and not na(wPackRaw) and not na(wPackRaw.refClose) and array.size(wPackRaw.hs) >= 4 and not na(mPackRaw) and array.size(mPackRaw.hs) >= 2
 BarPack dPack    = useRawOk ? dPackRaw : dPackLoc
 BarPack wPack    = useRawOk ? wPackRaw : wPackLoc
 BarPack mPack    = useRawOk ? mPackRaw : mPackLoc
