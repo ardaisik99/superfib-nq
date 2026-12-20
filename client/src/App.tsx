@@ -15,7 +15,6 @@ import {
   TrendingDown,
   Diamond,
   Info,
-  Sparkles,
 } from 'lucide-react';
 
 import {
@@ -35,7 +34,6 @@ import {
 } from './utils/format';
 import { SuperFibChart } from './components/SuperFibChart';
 import { SuperFibSidebar } from './components/SuperFibSidebar';
-import { TTBiasStrip } from './components/TTBiasStrip';
 import { LevelsTable } from './components/LevelsTable';
 import { SourceInspectorModal } from './components/SourceInspectorModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -58,7 +56,7 @@ const SYMBOL_OPTIONS = [
 type MainTab = 'chart' | 'levels' | 'correlation' | 'backtest' | 'methodology';
 
 const DEFAULT_PARAMS: AnalyzeParams = {
-  symbol: 'NQ=F',
+  symbol: '^NDX',
   startDate: '2024-01-01',
   endDate: '',
   preset: 'tt_vercel',
@@ -89,7 +87,7 @@ const DEFAULT_PARAMS: AnalyzeParams = {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('chart');
-  const [mode, setMode] = useState<'tt' | 'classic' | 'weighted'>('tt');
+  const mode = 'weighted' as const;
   const [params, setParams] = useState<AnalyzeParams>(DEFAULT_PARAMS);
   const [data, setData] = useState<AnalyzeResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -194,23 +192,8 @@ export function App() {
     }));
   };
 
-  const activeLevels = data
-    ? mode === 'tt'
-      ? data.ttMode.levels
-      : mode === 'weighted'
-      ? data.weighted.zones
-      : data.classic.levels
-    : [];
-
-  const activeSummaries = data
-    ? mode === 'tt'
-      ? data.ttMode.summaries
-      : mode === 'weighted'
-      ? data.weighted.summaries
-      : data.classic.summaries
-    : null;
-
-  const topTTConfluence = data?.ttMode.levels.find((l) => l.ttPool === 'D+W') || null;
+  const activeLevels = data ? data.weighted.zones : [];
+  const activeSummaries = data ? data.weighted.summaries : null;
 
   const decimals = data?.instrument.decimals ?? 2;
   const activeSymbolMeta =
@@ -399,29 +382,27 @@ export function App() {
           </div>
         </section>
 
-        {/* 3. MODE SWITCHER (TT Modu / Klasik / Ağırlıklı) + DATE RANGE PICKER + TF COLOR LEGEND */}
+        {/* 3. SUPERFIB SINGLE-MODE BAR + DATE RANGE PICKER + WEIGHT LEGEND */}
         <section className="subcontrol-bar">
           <div className="subcontrol-left">
-            <div className="mode-seg" role="group" aria-label="SuperFib modu">
-              <button
-                className={`mseg-btn ${mode === 'tt' ? 'active' : ''}`}
-                onClick={() => setMode('tt')}
-                title="Turkish Trader video kuralları: Günlük Bias + Ayrı Daily/Weekly Havuz + D+W Çakışma"
+            <div className="mode-seg" role="group" aria-label="SuperFib">
+              <span
+                className="mseg-btn active"
+                style={{ cursor: 'default', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                title="Ağırlıklı SuperFib (1-2-3 zaman dilimi ağırlıklı sarı bölgeler)"
               >
-                <Sparkles size={14} /> TT Modu
-              </button>
-              <button
-                className={`mseg-btn ${mode === 'classic' ? 'active' : ''}`}
-                onClick={() => setMode('classic')}
-              >
-                <BarChart3 size={14} /> Klasik
-              </button>
-              <button
-                className={`mseg-btn ${mode === 'weighted' ? 'active' : ''}`}
-                onClick={() => setMode('weighted')}
-              >
-                <Layers size={14} /> Ağırlıklı
-              </button>
+                <span
+                  style={{
+                    width: 9,
+                    height: 9,
+                    borderRadius: 3,
+                    background: '#f5be0f',
+                    border: '1px solid #b45309',
+                    display: 'inline-block',
+                  }}
+                />
+                SuperFib
+              </span>
             </div>
 
             {/* Clean Date Range Trigger + Popover */}
@@ -478,34 +459,18 @@ export function App() {
           </div>
 
           <div className="tf-legend-inline">
-            {mode === 'tt' ? (
-              <>
-                <span className="legend-item">
-                  <span className="tf-dot" style={{ background: '#d97706' }} /> Çakışma ★
-                </span>
-                <span className="legend-item">
-                  <span className="tf-dot" style={{ background: '#ea580c' }} /> Monthly 2x+
-                </span>
-                <span className="legend-item">
-                  <span className="tf-dot" style={{ background: '#dc2626' }} /> Weekly 2x+
-                </span>
-                <span className="legend-item">
-                  <span className="tf-dot" style={{ background: '#2563eb' }} /> Daily 3x+
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="legend-item">
-                  <span className="tf-dot" style={{ background: TF_COLORS.D }} /> Günlük
-                </span>
-                <span className="legend-item">
-                  <span className="tf-dot" style={{ background: TF_COLORS.W }} /> Haftalık
-                </span>
-                <span className="legend-item">
-                  <span className="tf-dot" style={{ background: TF_COLORS.M }} /> Aylık
-                </span>
-              </>
-            )}
+            <span className="legend-item">
+              <span className="tf-dot" style={{ background: '#f5be0f', border: '1px solid #b45309' }} /> SuperFib Sarı Bölge
+            </span>
+            <span className="legend-item">
+              <span className="tf-dot" style={{ background: TF_COLORS.M }} /> Aylık (3×)
+            </span>
+            <span className="legend-item">
+              <span className="tf-dot" style={{ background: TF_COLORS.W }} /> Haftalık (2×)
+            </span>
+            <span className="legend-item">
+              <span className="tf-dot" style={{ background: TF_COLORS.D }} /> Günlük (1×)
+            </span>
           </div>
         </section>
 
@@ -540,17 +505,6 @@ export function App() {
 
             {data && activeSummaries && (
               <>
-                {mode === 'tt' && data.ttMode && (
-                  <TTBiasStrip
-                    ttMode={data.ttMode}
-                    decimals={decimals}
-                    ttWindow={params.ttWindow}
-                    onChangeTTWindow={(w) => updateParam('ttWindow', w)}
-                    onSelectLevel={(lv) => setInspectedLevel(lv)}
-                    onOpenCorrelation={() => setActiveTab('correlation')}
-                  />
-                )}
-
                 <div className="workspace-grid">
                   {/* Left: TradingView Chart Card + optional Weekly EM/PWC/NWOG/NDOG Detail Strip */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
@@ -707,15 +661,11 @@ export function App() {
                     </div>
                     <div className="bkpi-sub mono">
                       {activeSummaries.strongestOverall
-                        ? `${
-                            mode === 'tt'
-                              ? activeSummaries.strongestOverall.ttPool === 'D+W'
-                                ? 'D+W ★'
-                                : `${activeSummaries.strongestOverall.ttPool} ${activeSummaries.strongestOverall.repeatCount}×`
-                              : mode === 'classic'
-                              ? `${activeSummaries.strongestOverall.repeatCount}×`
-                              : `Skor ${activeSummaries.strongestOverall.score.toFixed(1)}`
-                          } · ${fmtSigned(activeSummaries.strongestOverall.distPct, 2, '%')}`
+                        ? `Skor ${activeSummaries.strongestOverall.score.toFixed(1)} · ${fmtSigned(
+                            activeSummaries.strongestOverall.distPct,
+                            2,
+                            '%'
+                          )}`
                         : '—'}
                     </div>
                   </div>
@@ -772,54 +722,31 @@ export function App() {
                     </div>
                   </div>
 
-                  {mode === 'tt' ? (
-                    <div
-                      className={`bkpi-cell ${topTTConfluence ? 'clickable' : ''}`}
-                      onClick={() => topTTConfluence && setInspectedLevel(topTTConfluence)}
-                    >
-                      <div className="bkpi-lab">
-                        <span className="tf-dot" style={{ background: '#d97706' }} /> D+W ★ Lideri
-                      </div>
-                      <div className="bkpi-val mono">
-                        {topTTConfluence ? fmtPrice(topTTConfluence.price, decimals) : '—'}
-                      </div>
-                      <div className="bkpi-sub mono">
-                        {topTTConfluence
-                          ? `${fmtSigned(topTTConfluence.distPoints, 2)} · ${fmtSigned(
-                              topTTConfluence.distPct,
-                              2,
-                              '%'
-                            )}`
-                          : 'Çakışma yok'}
-                      </div>
+                  <div
+                    className={`bkpi-cell ${activeSummaries.strongestMonthly ? 'clickable' : ''}`}
+                    onClick={() =>
+                      activeSummaries.strongestMonthly &&
+                      setInspectedLevel(activeSummaries.strongestMonthly)
+                    }
+                  >
+                    <div className="bkpi-lab">
+                      <span className="tf-dot" style={{ background: TF_COLORS.M }} /> Aylık lideri
                     </div>
-                  ) : (
-                    <div
-                      className={`bkpi-cell ${activeSummaries.strongestMonthly ? 'clickable' : ''}`}
-                      onClick={() =>
-                        activeSummaries.strongestMonthly &&
-                        setInspectedLevel(activeSummaries.strongestMonthly)
-                      }
-                    >
-                      <div className="bkpi-lab">
-                        <span className="tf-dot" style={{ background: TF_COLORS.M }} /> Aylık lideri
-                      </div>
-                      <div className="bkpi-val mono">
-                        {activeSummaries.strongestMonthly
-                          ? fmtPrice(activeSummaries.strongestMonthly.price, decimals)
-                          : '—'}
-                      </div>
-                      <div className="bkpi-sub mono">
-                        {activeSummaries.strongestMonthly
-                          ? `${fmtSigned(activeSummaries.strongestMonthly.distPoints, 2)} · ${fmtSigned(
-                              activeSummaries.strongestMonthly.distPct,
-                              2,
-                              '%'
-                            )}`
-                          : '—'}
-                      </div>
+                    <div className="bkpi-val mono">
+                      {activeSummaries.strongestMonthly
+                        ? fmtPrice(activeSummaries.strongestMonthly.price, decimals)
+                        : '—'}
                     </div>
-                  )}
+                    <div className="bkpi-sub mono">
+                      {activeSummaries.strongestMonthly
+                        ? `${fmtSigned(activeSummaries.strongestMonthly.distPoints, 2)} · ${fmtSigned(
+                            activeSummaries.strongestMonthly.distPct,
+                            2,
+                            '%'
+                          )}`
+                        : '—'}
+                    </div>
+                  </div>
                 </section>
 
                 {/* Quiet Footer Bar */}
@@ -827,11 +754,7 @@ export function App() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <Layers size={13} />
                     <span>
-                      {mode === 'tt' ? 'TT Modu' : mode === 'classic' ? 'Klasik' : 'Ağırlıklı'} ·{' '}
-                      {mode === 'tt'
-                        ? `${data.ttMode.barsUsed.D} gün + ${data.ttMode.barsUsed.W} hafta`
-                        : `${mode === 'classic' ? data.classic.barsUsed.D : data.weighted.barsUsed.D} seans`}{' '}
-                      · {fmtDateTRShort(lastBar?.date)}
+                      SuperFib · {data.weighted.barsUsed.D} seans · {fmtDateTRShort(lastBar?.date)}
                     </span>
                     {data.dataStatus.contractRolls.length > 0 && (
                       <span>· {data.dataStatus.contractRolls.length} vadeli kontrat geçişi tespit edildi</span>
@@ -853,7 +776,7 @@ export function App() {
         {activeTab === 'levels' && data && (
           <LevelsTable
             levels={activeLevels}
-            mode={mode === 'weighted' ? 'weighted' : 'classic'}
+            mode="weighted"
             currentPrice={data.quote.currentPrice}
             decimals={decimals}
             onSelectLevel={(lv) => setInspectedLevel(lv)}
@@ -865,7 +788,7 @@ export function App() {
           <CorrelationView
             startDate={params.startDate}
             endDate={params.endDate}
-            mode={mode === 'weighted' ? 'weighted' : 'classic'}
+            mode="weighted"
             windowMode={params.windowMode}
             tolPct={params.tolPct}
           />

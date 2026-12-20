@@ -116,91 +116,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="settings-group">
-              <h4>Mod A — Klasik SuperFib</h4>
-              <div className="settings-row">
-                <span>Min Tekrar Kuralı:</span>
-                <select
-                  value={params.minRepeatMode}
-                  onChange={(e) =>
-                    onUpdate('minRepeatMode', e.target.value as 'auto' | 'manual')
-                  }
-                >
-                  <option value="auto">Oto (TT 3 Ay Kuralı)</option>
-                  <option value="manual">Manuel Seçim</option>
-                </select>
-              </div>
-              {params.minRepeatMode === 'manual' && (
-                <div className="settings-row">
-                  <span>Min Tekrar:</span>
-                  <select
-                    value={params.manualMinRepeat}
-                    onChange={(e) => onUpdate('manualMinRepeat', Number(e.target.value))}
-                  >
-                    {[2, 3, 4, 5, 6].map((n) => (
-                      <option key={n} value={n}>
-                        {n}x ve üzeri
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div className="settings-row">
-                <span>Yuvarlama:</span>
-                <select
-                  value={params.roundingMode}
-                  onChange={(e) =>
-                    onUpdate('roundingMode', e.target.value as 'tick' | 'point' | 'none')
-                  }
-                >
-                  <option value="tick">Tick ({instrument?.tickSize ?? 0.25})</option>
-                  <option value="point">Tam Puan (1.00)</option>
-                  <option value="none">Yuvarlama Yok (Ham)</option>
-                </select>
-              </div>
-              <div className="settings-row">
-                <span>Eşleştirme Toleransı (p):</span>
-                <input
-                  type="number"
-                  step="0.25"
-                  min="0"
-                  max="5"
-                  value={params.matchTolerancePoints}
-                  onChange={(e) =>
-                    onUpdate('matchTolerancePoints', Math.max(0, Number(e.target.value) || 0))
-                  }
-                  style={{ width: 72 }}
-                />
-              </div>
-              <div style={{ marginTop: 6 }}>
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={params.classicM}
-                    onChange={(e) => onUpdate('classicM', e.target.checked)}
-                  />
-                  Aylık
-                </label>
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={params.classicW}
-                    onChange={(e) => onUpdate('classicW', e.target.checked)}
-                  />
-                  Haftalık
-                </label>
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={params.classicD}
-                    onChange={(e) => onUpdate('classicD', e.target.checked)}
-                  />
-                  Günlük
-                </label>
-              </div>
-            </div>
-
-            <div className="settings-group">
-              <h4>Mod B — Ağırlıklı Bölgeler</h4>
+              <h4>SuperFib Bölge Ayarları</h4>
               <div className="settings-row">
                 <span>Pencere Modu:</span>
                 <select
@@ -253,6 +169,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </div>
               )}
+              <div className="settings-row">
+                <span>Yuvarlama:</span>
+                <select
+                  value={params.roundingMode}
+                  onChange={(e) =>
+                    onUpdate('roundingMode', e.target.value as 'tick' | 'point' | 'none')
+                  }
+                >
+                  <option value="tick">Tick ({instrument?.tickSize ?? 0.25})</option>
+                  <option value="point">Tam Puan (1.00)</option>
+                  <option value="none">Yuvarlama Yok (Ham)</option>
+                </select>
+              </div>
               <div className="settings-row">
                 <span>Tarama Bandı (±%):</span>
                 <input

@@ -41,69 +41,10 @@ export interface MultiSymbolPineBundle {
   weightedZones?: PineWeightedZoneInput[];
 }
 
-function classifyPineItems(
-  levels: PineLevelInput[],
-  mode: 'tt' | 'classic' | 'weighted',
-  currentPrice: number,
-  decimals: number,
-  maxItems: number
-) {
-  const safeDecimals = Math.max(2, decimals);
-  const sorted = levels
-    .slice()
-    .sort((a, b) => Math.abs(a.price - currentPrice) - Math.abs(b.price - currentPrice))
-    .slice(0, maxItems);
-
-  return sorted.map((lv) => {
-    const px = lv.price.toFixed(safeDecimals);
-    let pool = 1;
-    let tag = '';
-    if (mode === 'tt') {
-      const p = lv.ttPool || 'D';
-      if (p.includes('+') || p === 'M') {
-        pool = 3;
-        tag = p.includes('+') ? `${p} ★  ${px}` : `M ${lv.repeatCount || 2}x  ${px}`;
-      } else if (p === 'W') {
-        pool = 2;
-        tag = `W ${lv.repeatCount || 2}x  ${px}`;
-      } else {
-        pool = 1;
-        tag = `D ${lv.repeatCount || 3}x  ${px}`;
-      }
-    } else if (mode === 'weighted') {
-      pool = lv.dominantTf === 'M' ? 3 : lv.dominantTf === 'W' ? 2 : 1;
-      tag = `#${lv.rank} ${TF_SHORT[lv.dominantTf]}  ${px}`;
-    } else {
-      const rep = lv.repeatCount || 2;
-      pool = rep >= 4 ? 3 : rep === 3 ? 2 : 1;
-      tag = `${rep}x  ${px}`;
-    }
-    return { px, pool, tag };
-  });
-}
-
-function formatBatchCalls(
-  items: Array<{ px: string; pool: number; tag: string }>,
-  indent = '    '
-): string[] {
-  const CHUNK = 20;
-  const out: string[] = [];
-  for (let i = 0; i < items.length; i += CHUNK) {
-    const slice = items.slice(i, i + CHUNK);
-    const pxs = slice.map((x) => x.px).join(', ');
-    const pls = slice.map((x) => x.pool).join(', ');
-    const tgs = slice.map((x) => `"${x.tag.replace(/"/g, '')}"`).join(', ');
-    out.push(
-      `${indent}f_collect_batch(allPx, allPl, allTg, array.from(${pxs}), array.from(${pls}), array.from(${tgs}), i_bandPct, i_showDW, i_showW, i_showD)`
-    );
-  }
-  return out;
-}
-
 function formatWeightedBatchCalls(
   zones: PineWeightedZoneInput[],
   decimals: number,
-  indent = '        '
+  indent = '    '
 ): string[] {
   const safeDecimals = Math.max(2, decimals);
   const CHUNK = 20;
@@ -131,37 +72,25 @@ function formatWeightedBatchCalls(
 }
 
 /**
- * Generates ONE All-in-One Multi-Symbol TradingView Pine Script v6 indicator covering ALL 7 instruments
- * from our site (`NQ=F`, `ES=F`, `^GSPC / SPX`, `NVDA`, `TSLA`, `QQQ`, `SMH`)!
+ * Generates ONE clean, single-mode Multi-Symbol TradingView Pine Script v6 Indicator
+ * (`SuperFib — Sarı Bölgeler + POI`) covering ALL 8 instruments from our site
+ * (`^NDX`, `NQ=F`, `^GSPC`, `ES=F`, `NVDA`, `TSLA`, `QQQ`, `SMH`).
  *
- * - Automatically detects whichever chart you open on TradingView (`US Tech 100`, `NQ1!`, `ES1!`,
- *   `SPX`, `US 500`, `NVDA`, `TSLA`, `QQQ`, `SMH`) via `syminfo.ticker` + `syminfo.description`
- *   (plus manual dropdown override).
- * - Includes toggleable "Ağırlık Modu" (wide yellow weighted zones) alongside TT Modu.
- * - Automatically loads that exact instrument's live SuperFib levels, live PWC, and live Weekly EM POI!
- * - Keeps all smart POI features: Zone Merging + Max Width Cap, Unswept Swing H/L, Multi-HTF FVGs
- *   (`15dk / 1S / 4S / 1G`), PDH/PDL, PWH/PWL, PWC, and invisible Weekly EM POI tagging.
- * - Strict Pine Script v6 compliant · Zero `request.security` · `barstate.islast` rendering only.
+ * - Automatically detects whichever chart you open on TradingView (`US Tech 100`, `NDX`, `NAS100`,
+ *   `NQ1!`, `SPX`, `US 500`, `ES1!`, `NVDA`, `TSLA`, `QQQ`, `SMH`) via `syminfo.ticker` +
+ *   `syminfo.description` (plus manual dropdown override).
+ * - Renders golden-yellow Weighted SuperFib zones (`Aylık 3x · Haftalık 2x · Günlük 1x`) with
+ *   balanced upper/lower dynamic Top-N selection, fresh/tested intraday status, PWC trend alignment
+ *   tags (`▲ LONG / ▼ SHORT / PWC TERSİ`), and unmitigated POI confluence (`PWC`, `Weekly EM`,
+ *   `PDH/PDL`, `PWH/PWL`, `Unswept Swing H/L`, `15dk/1S/4S/1G FVG`).
+ * - Strict Pine Script v6 compliant · Zero `request.security` · Zero `plot()`/`fill()` ·
+ *   `100% force_overlay=true` · `barstate.islast` rendering only (0 lag).
  */
 export function generateMultiSymbolPineScript(
   bundles: MultiSymbolPineBundle[],
-  mode: 'tt' | 'classic' | 'weighted'
+  _mode: 'tt' | 'classic' | 'weighted' = 'weighted'
 ): string {
-  const baseMode: 'tt' | 'classic' = mode === 'classic' ? 'classic' : 'tt';
-  const modeLabel = baseMode === 'tt' ? 'TT Modu' : 'Klasik';
   const asOfDate = bundles[0]?.asOfDate || new Date().toISOString().slice(0, 10);
-  const lblGroup3 =
-    baseMode === 'tt'
-      ? 'Çakışma ★ & Monthly 2x+ Göster (Altın)'
-      : '4x+ Seviyeleri Göster (Altın)';
-  const lblGroup2 =
-    baseMode === 'tt'
-      ? 'Weekly 2x+ SuperFib Göster (Kırmızı)'
-      : '3x Seviyeleri Göster (Kırmızı)';
-  const lblGroup1 =
-    baseMode === 'tt'
-      ? 'Daily 3x+ SuperFib Göster (Mavi)'
-      : '2x Seviyeleri Göster (Mavi)';
 
   const bySym = new Map(bundles.map((b) => [b.symbol, b]));
   const pwcOf = (sym: string) => {
@@ -178,78 +107,54 @@ export function generateMultiSymbolPineScript(
     const wz = (b.weightedZones || []).slice(0, 48);
     const calls = formatWeightedBatchCalls(wz, b.decimals, '    ');
     if (calls.length === 0) return;
-    wtTopIfs.push(
-      `if doRedraw and i_weightMode and activeSym == "${b.symbol}"\n${calls.join('\n')}`
-    );
+    wtTopIfs.push(`if doRedraw and activeSym == "${b.symbol}"\n${calls.join('\n')}`);
   });
 
-  const ttTopIfs: string[] = [];
-  bundles.forEach((b) => {
-    const items = classifyPineItems(b.levels, baseMode, b.currentPrice, b.decimals, 100);
-    const calls = formatBatchCalls(items, '    ');
-    if (calls.length === 0) return;
-    ttTopIfs.push(
-      `if doRedraw and not i_weightMode and activeSym == "${b.symbol}"\n${calls.join('\n')}`
-    );
-  });
-
-  const totalCount = bundles.reduce((s, b) => s + Math.min(100, b.levels.length), 0);
   const totalWtCount = bundles.reduce((s, b) => s + Math.min(48, b.weightedZones?.length || 0), 0);
-  const defaultWeightMode = mode === 'weighted' ? 'true' : 'false';
 
   return `//@version=6
-indicator("SuperFib ALL-IN-ONE — ${modeLabel} + Ağırlık (${asOfDate})", shorttitle="TT SuperFib ALL", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
+indicator("SuperFib — Sarı Bölgeler + POI (${asOfDate})", shorttitle="SuperFib", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
 
 // ============================================================================
-// HEPSİ BİR ARADA ÇOKLU ENSTRÜMAN İNDİKATÖRÜ — PINE SCRIPT v6 (8 Enstrüman)
-// Spot (Rolloversız): NDX (US Tech 100/NAS100), SPX (US 500) · Vadeli: NQ1!, ES1! · Hisse: NVDA, TSLA, QQQ, SMH
-// Mod 1 (Varsayılan): ${modeLabel} (${totalCount} Seviye) · Mod 2 (Ayarlardan Açılır): Ağırlık Modu (${totalWtCount} Sarı Bölge)
+// SUPERFİB TEK-MOD İNDİKATÖRÜ (SARI BÖLGELER + AKILLI POI) — PINE SCRIPT v6
+// 8 Enstrüman: NDX (US Tech 100 / NAS100 — Ana), NQ1!, SPX (US 500), ES1!, NVDA, TSLA, QQQ, SMH
+// Toplam ${totalWtCount} Ağırlıklı SuperFib Sarı Bölgesi (Aylık 3x · Haftalık 2x · Günlük 1x)
 // Kaynak: superfib-nq.vercel.app (${asOfDate}) · request.security YOK · 0 Kasma
 // ============================================================================
-const string GRP_SYM  = "0. Enstrüman & Çalışma Modu"
-string i_symMode    = input.string("Otomatik (Grafik Sembolü)", "Enstrüman Seçimi", options=["Otomatik (Grafik Sembolü)", "NDX (^NDX · US Tech 100)", "NQ=F (CME NQ1!)", "SPX (^GSPC · US 500)", "ES=F (CME ES1!)", "NVDA", "TSLA", "QQQ", "SMH"], group=GRP_SYM, tooltip="Otomatik modda US Tech 100/NDX/NAS100 açarsan rolloversız Spot NDX verilerini, CME NQ1! açarsan vadeli NQ=F verilerini anında yükler.")
-bool   i_weightMode = input.bool(${defaultWeightMode}, "Ağırlık Modu (Sarı Geniş Bölgeler)", group=GRP_SYM, tooltip="Açıldığında sitemizdeki Ağırlıklı SuperFib (1-2-3 zaman dilimi ağırlıklı) geniş sarı bölgeleri gösterir. Kapalıyken klasik TT Modu çalışır.")
-int    i_wtTopN     = input.int(12, "Ağırlık Modu: Gösterilecek Bölge Sayısı", minval=4, maxval=45, step=1, group=GRP_SYM, tooltip="Canlı fiyata göre dinamik güncellenir: fiyat yükseldikçe/düştükçe üstten ve alttan dengeli şekilde en güçlü N sarı bölgeyi otomatik seçer.")
-float  i_wtMinSc    = input.float(4.0, "Ağırlık Modu: Minimum Skor Filtresi", minval=0.0, maxval=15.0, step=0.5, group=GRP_SYM, tooltip="60 günlük analizde Skor >= 4.0-5.0 üstü bölgeler net artı, zayıf bölgeler eksi üretti. Tüm bölgeleri görmek için 0.0 yap.")
-bool   i_wtFresh    = input.bool(true, "Ağırlık Modu: Gün İçi İlk Temas (Fresh) Takibi", group=GRP_SYM, tooltip="Gün içinde henüz test edilmemiş (İlk Temas) sarı bölgeleri canlı gösterir; fiyatın gün içinde test edip ayrıldığı bölgeleri soluklaştırıp [TEST EDİLDİ] yazar.")
-bool   i_wtPwcDir   = input.bool(true, "Ağırlık Modu: PWC Trend Yönü Etiketi (▲/▼)", group=GRP_SYM, tooltip="Fiyat PWC üstündeyken desteklere [▲ LONG YÖNÜ], PWC altındayken dirençlere [▼ SHORT YÖNÜ], trend tersinde kalanlara [PWC TERSİ] etiketi ekler.")
-bool   i_wtCenterLn = input.bool(true, "Ağırlık Modu: Bölge Orta Çizgisi", group=GRP_SYM, tooltip="Geniş sarı kutunun tam ortasından ince kesikli merkez çizgisi geçirir.")
+const string GRP_SF   = "1. SuperFib Sarı Bölgeleri & Enstrüman"
+string i_symMode    = input.string("Otomatik (Grafik Sembolü)", "Enstrüman Seçimi", options=["Otomatik (Grafik Sembolü)", "NDX (^NDX · US Tech 100)", "NQ=F (CME NQ1!)", "SPX (^GSPC · US 500)", "ES=F (CME ES1!)", "NVDA", "TSLA", "QQQ", "SMH"], group=GRP_SF, tooltip="Otomatik modda US Tech 100 / NDX / NAS100 açarsan rolloversız resmi Spot NDX bölgelerini, CME NQ1! açarsan vadeli NQ=F bölgelerini otomatik yükler.")
+int    i_wtTopN     = input.int(12, "Gösterilecek Sarı Bölge Sayısı (Top N)", minval=4, maxval=45, step=1, group=GRP_SF, tooltip="Canlı fiyata göre dinamik güncellenir: fiyat yükseldikçe/düştükçe üstten ve alttan dengeli şekilde en güçlü N sarı bölgeyi otomatik seçer.")
+float  i_wtMinSc    = input.float(4.0, "Minimum Bölge Skoru", minval=0.0, maxval=15.0, step=0.5, group=GRP_SF, tooltip="Strateji testinde Skor >= 4.0 üstü bölgeler net pozitif, zayıf bölgeler gürültü üretti. Tüm bölgeleri görmek için 0.0 yap.")
+bool   i_wtFresh    = input.bool(true, "Gün İçi İlk Temas (Fresh) Takibi", group=GRP_SF, tooltip="Gün içinde henüz test edilmemiş (İlk Temas) sarı bölgeleri canlı gösterir; fiyatın test edip ayrıldığı bölgeleri soluklaştırıp [TEST EDİLDİ] yazar.")
+bool   i_wtPwcDir   = input.bool(true, "PWC Trend Yönü Etiketi (▲ LONG / ▼ SHORT)", group=GRP_SF, tooltip="Fiyat PWC üstündeyken desteklere [▲ LONG], PWC altındayken dirençlere [▼ SHORT], trend tersinde kalanlara [PWC TERSİ] etiketi ekler.")
+bool   i_wtCenterLn = input.bool(true, "Bölge Kesikli Orta Çizgisi", group=GRP_SF, tooltip="Sarı kutunun tam ortasından kesikli merkez çizgisi geçirir.")
+float  i_bandPct    = input.float(10.0, "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5, group=GRP_SF)
 
-const string GRP_FILT = "1. Akıllı Bölge & POI Filtresi"
-bool   i_mergeZones = input.bool(true,  "Yakın Çizgileri Tek Alan (Bölge) Yap", group=GRP_FILT)
-float  i_zoneGapPct = input.float(0.15, "Bölge Birleştirme Eşiği (%)", minval=0.02, maxval=1.00, step=0.01, group=GRP_FILT, tooltip="Birbirine bu yüzde içindeki yakın çizgileri tek yarı-şeffaf kutu yapar (%0.15 ≈ NQ 39p / SPX 10p / NVDA $0.19).")
-float  i_maxZonePct = input.float(0.25, "Maksimum Kutu Genişliği (%)", minval=0.05, maxval=1.50, step=0.05, group=GRP_FILT, tooltip="Zincirleme dev kutu oluşmaması için tek bölgenin üst sınır genişliği.")
-bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_FILT, tooltip="Açıksa yalnızca alınmamış PDH/PDL, PWH/PWL, PWC, Haftalık EM, alınmamış Swing H/L veya açık HTF FVG ile çakışan SuperFib çizgi/bölgelerini gösterir (Altın Çakışma ★ / Monthly seviyeleri her zaman korunur).")
-float  i_poiTolPct  = input.float(0.10, "Nokta POI Toleransı (% · PWC/EM/PDH/Swing)", minval=0.02, maxval=0.50, step=0.02, group=GRP_FILT, tooltip="Tek fiyatlı POI'ler (PWC, EM, PDH/PDL, Swing) için tolerans. HTF FVG'lerde ekstra tolerans eklenmez, doğrudan gerçek kesişim aranır.")
-string i_fvgMit     = input.string("Yarı Dolum (%50 CE)", "FVG Alınmış Sayılma Kuralı", options=["İlk Temas (Hiç Dokunulmamış)", "Yarı Dolum (%50 CE)", "Tam Dolum (Bütünüyle Kapanan)"], group=GRP_FILT, tooltip="Fiyat FVG'yi bu seviyeye kadar doldurduğunda FVG alınmış (mitigated) sayılır ve POI havuzundan otomatik silinir.")
-bool   i_drawPoiRef = input.bool(false, "Aktif Alınmamış PDH/L & FVG'leri Göster (Doğrulama)", group=GRP_FILT, tooltip="Açıldığında indikatörün çakışma saydığı alınmamış PDH/PDL, PWH/PWL çizgilerini ve açık HTF FVG kutularını soluk şekilde grafikte gösterir.")
-bool   i_poiPDHL    = input.bool(true,  "POI: Alınmamış PDH / PDL & PWH / PWL", group=GRP_FILT)
-bool   i_poiEM      = input.bool(true,  "POI: Haftalık EM Çakışması (±0.5 / ±1 / ±1.5 / ±2)", group=GRP_FILT, tooltip="Grafiğe EM çizgisi çizmez; sadece EM seviyelerine denk gelen SuperFib'leri işaretler.")
-bool   i_poiSwing   = input.bool(true,  "POI: Alınmamış (Unswept) Swing H/L", group=GRP_FILT)
-bool   i_fvg15m     = input.bool(true,  "POI: 15dk FVG (min %0.06)", group=GRP_FILT, tooltip="1dk/5dk küçük FVG gürültüleri alınmaz; en düşük 15dk ve üzeri anlamlı FVG'ler izlenir.")
-bool   i_fvg1h      = input.bool(true,  "POI: 1S FVG (min %0.08)", group=GRP_FILT)
-bool   i_fvg4h      = input.bool(true,  "POI: 4S FVG (min %0.10)", group=GRP_FILT)
-bool   i_fvg1d      = input.bool(true,  "POI: 1G FVG (min %0.12)", group=GRP_FILT)
-int    i_pivLen     = input.int(5,      "Swing Pivot Hassasiyeti (Sağ/Sol Mum)", minval=2, maxval=20, group=GRP_FILT)
+const string GRP_POI  = "2. Akıllı POI Çakışma Filtresi (Sadece Alınmamış)"
+bool   i_poiOnly    = input.bool(false, "Sadece POI Çakışanları Göster (Sade Mod)", group=GRP_POI, tooltip="Açıksa yalnızca alınmamış PDH/PDL, PWH/PWL, PWC, Haftalık EM, alınmamış Swing H/L veya açık HTF FVG ile çakışan SuperFib sarı bölgelerini gösterir.")
+float  i_poiTolPct  = input.float(0.10, "Nokta POI Toleransı (% · PWC/EM/PDH/Swing)", minval=0.02, maxval=0.50, step=0.02, group=GRP_POI)
+string i_fvgMit     = input.string("Yarı Dolum (%50 CE)", "FVG Alınmış Sayılma Kuralı", options=["İlk Temas (Hiç Dokunulmamış)", "Yarı Dolum (%50 CE)", "Tam Dolum (Bütünüyle Kapanan)"], group=GRP_POI)
+bool   i_drawPoiRef = input.bool(false, "Aktif Alınmamış PDH/L & FVG'leri Göster (Doğrulama)", group=GRP_POI)
+bool   i_poiPDHL    = input.bool(true,  "POI: Alınmamış PDH / PDL & PWH / PWL", group=GRP_POI)
+bool   i_poiEM      = input.bool(true,  "POI: Haftalık EM Çakışması (±0.5 / ±1 / ±1.5 / ±2)", group=GRP_POI)
+bool   i_poiSwing   = input.bool(true,  "POI: Alınmamış (Unswept) Swing H/L", group=GRP_POI)
+bool   i_fvg15m     = input.bool(true,  "POI: 15dk FVG (min %0.06)", group=GRP_POI)
+bool   i_fvg1h      = input.bool(true,  "POI: 1S FVG (min %0.08)", group=GRP_POI)
+bool   i_fvg4h      = input.bool(true,  "POI: 4S FVG (min %0.10)", group=GRP_POI)
+bool   i_fvg1d      = input.bool(true,  "POI: 1G FVG (min %0.12)", group=GRP_POI)
+int    i_pivLen     = input.int(5,      "Swing Pivot Hassasiyeti (Sağ/Sol Mum)", minval=2, maxval=20, group=GRP_POI)
 
-const string GRP_POOL = "2. SuperFib Havuzları & PWC"
-bool   i_showDW    = input.bool(true,  "${lblGroup3}", group=GRP_POOL)
-bool   i_showW     = input.bool(true,  "${lblGroup2}", group=GRP_POOL)
-bool   i_showD     = input.bool(${baseMode === 'tt' ? 'false' : 'true'}, "${lblGroup1}", group=GRP_POOL)
-bool   i_showPWC   = input.bool(true,  "PWC Göster (Otomatik Siteden)", group=GRP_POOL)
-float  i_pwcVal    = input.float(0.0,  "Manuel PWC (0 = Otomatik Siteden)", minval=0.0, step=0.01, group=GRP_POOL)
-float  i_emPts     = input.float(0.0,  "Manuel EM Puanı (0 = Otomatik · Sadece POI)", minval=0.0, step=0.01, group=GRP_POOL)
-float  i_bandPct   = input.float(10.0, "Görünür Mesafe Bandı (±%)", minval=1.0, maxval=50.0, step=0.5, group=GRP_POOL)
+const string GRP_PWC  = "3. PWC & Haftalık EM (Siteden Otomatik)"
+bool   i_showPWC    = input.bool(true,  "Haftalık PWC Çizgisini Göster", group=GRP_PWC)
+float  i_pwcVal     = input.float(0.0,  "Manuel PWC (0 = Otomatik Siteden)", minval=0.0, step=0.01, group=GRP_PWC)
+float  i_emPts      = input.float(0.0,  "Manuel EM Puanı (0 = Otomatik · Sadece POI)", minval=0.0, step=0.01, group=GRP_PWC)
 
-const string GRP_STYLE = "3. Görünüm"
-int    i_rightBars = input.int(8,      "Fiyattan Sağa Uzama (Mum Sayısı)", minval=1, maxval=60, group=GRP_STYLE)
-string i_lblStyle  = input.string("Sade Kapsül", "Yazı Stili", options=["Sade Kapsül", "Şeffaf Metin"], group=GRP_STYLE)
-string i_lblSize   = input.string("Çok Küçük",   "Yazı Boyutu", options=["Çok Küçük", "Küçük", "Normal"], group=GRP_STYLE)
-color  i_colDW     = input.color(color.rgb(217, 119, 6), "Altın (Çakışma / Monthly)", group=GRP_STYLE)
-color  i_colW      = input.color(color.rgb(220, 38, 38), "Kırmızı (Weekly)", group=GRP_STYLE)
-color  i_colD      = input.color(color.rgb(37, 99, 235), "Mavi (Daily)", group=GRP_STYLE)
-color  i_colWt     = input.color(color.rgb(245, 190, 15), "Sarı (Ağırlık Modu Geniş Bölge)", group=GRP_STYLE)
-color  i_colPWC    = input.color(color.rgb(217, 119, 6), "Amber (PWC)", group=GRP_STYLE)
+const string GRP_STYLE = "4. Görünüm"
+int    i_rightBars  = input.int(8,      "Fiyattan Sağa Uzama (Mum Sayısı)", minval=1, maxval=60, group=GRP_STYLE)
+string i_lblStyle   = input.string("Sade Kapsül", "Yazı Stili", options=["Sade Kapsül", "Şeffaf Metin"], group=GRP_STYLE)
+string i_lblSize    = input.string("Çok Küçük",   "Yazı Boyutu", options=["Çok Küçük", "Küçük", "Normal"], group=GRP_STYLE)
+color  i_colWt      = input.color(color.rgb(245, 190, 15), "SuperFib Sarı Bölge Rengi", group=GRP_STYLE)
+color  i_colPWC     = input.color(color.rgb(217, 119, 6),  "PWC Çizgi Rengi", group=GRP_STYLE)
 
 // ============================================================================
 // OTOMATİK ENSTRÜMAN TANIMA + CANLI PWC / EM EŞLEŞTİRME
@@ -279,7 +184,7 @@ f_detect_symbol(string userChoice) =>
             res := "^NDX"
     res
 
-string activeSym = f_detect_symbol(i_symMode)
+string activeSym   = f_detect_symbol(i_symMode)
 string activeShort = activeSym == "^NDX" ? "NDX" : activeSym == "NQ=F" ? "NQ" : activeSym == "ES=F" ? "ES" : activeSym == "^GSPC" ? "SPX" : activeSym
 
 float autoPwc = activeSym == "^NDX" ? ${pwcOf('^NDX')} : activeSym == "NQ=F" ? ${pwcOf('NQ=F')} : activeSym == "ES=F" ? ${pwcOf('ES=F')} : activeSym == "^GSPC" ? ${pwcOf('^GSPC')} : activeSym == "NVDA" ? ${pwcOf('NVDA')} : activeSym == "TSLA" ? ${pwcOf('TSLA')} : activeSym == "QQQ" ? ${pwcOf('QQQ')} : activeSym == "SMH" ? ${pwcOf('SMH')} : 0.0
@@ -289,7 +194,7 @@ float effPwc = i_pwcVal > 0.0 ? i_pwcVal : autoPwc
 float effEm  = i_emPts  > 0.0 ? i_emPts  : autoEm
 
 // ============================================================================
-// HAFİF GERÇEK ZAMANLI POI İZLEYİCİ (0 request.security · Sadece ALINMAMIŞ POI'ler)
+// HAFİF GERÇEK ZAMANLI POI İZLEYİCİ (0 request.security · Sadece ALINMAMIŞ POI)
 // ============================================================================
 int chartSec = timeframe.in_seconds()
 var float curDayH  = na
@@ -340,7 +245,7 @@ if chartSec <= 604800
 float livePwh = (chartSec <= 604800 and not pwhTaken) ? pwh : na
 float livePwl = (chartSec <= 604800 and not pwlTaken) ? pwl : na
 
-// Alınmamış (Unswept) Swing High / Low POI havuzu (kırılan/alınan eski tepeler otomatik silinir!)
+// Alınmamış (Unswept) Swing High / Low havuzu
 var array<float> swingHs = array.new<float>()
 var array<float> swingLs = array.new<float>()
 int shi = array.size(swingHs) - 1
@@ -377,8 +282,7 @@ if not na(pivLo)
         if array.size(swingLs) > 20
             array.shift(swingLs)
 
-// Açık (Alınmamış / Unmitigated) HTF FVG havuzları: SADECE 15dk / 1S / 4S / 1G
-// Yönlü (+1 Bullish / -1 Bearish) takip edilir; gap ile üstünden atlansa veya hemen sonraki mumda dolsa bile anında silinir!
+// Açık (Alınmamış / Unmitigated) HTF FVG havuzları: 15dk / 1S / 4S / 1G
 int fvgMitMode = i_fvgMit == "İlk Temas (Hiç Dokunulmamış)" ? 0 : i_fvgMit == "Tam Dolum (Bütünüyle Kapanan)" ? 2 : 1
 
 f_track_htf_fvg(simple string tfStr, simple float minGapPct, int mitMode, array<float> loArr, array<float> hiArr, array<int> dirArr) =>
@@ -428,18 +332,18 @@ f_track_htf_fvg(simple string tfStr, simple float minGapPct, int mitMode, array<
             fi -= 1
     true
 
-var array<float> f15Lo  = array.new<float>()
-var array<float> f15Hi  = array.new<float>()
-var array<int>   f15Dir = array.new<int>()
-var array<float> f60Lo  = array.new<float>()
-var array<float> f60Hi  = array.new<float>()
-var array<int>   f60Dir = array.new<int>()
+var array<float> f15Lo   = array.new<float>()
+var array<float> f15Hi   = array.new<float>()
+var array<int>   f15Dir  = array.new<int>()
+var array<float> f60Lo   = array.new<float>()
+var array<float> f60Hi   = array.new<float>()
+var array<int>   f60Dir  = array.new<int>()
 var array<float> f240Lo  = array.new<float>()
 var array<float> f240Hi  = array.new<float>()
 var array<int>   f240Dir = array.new<int>()
-var array<float> fDLo  = array.new<float>()
-var array<float> fDHi  = array.new<float>()
-var array<int>   fDDir = array.new<int>()
+var array<float> fDLo    = array.new<float>()
+var array<float> fDHi    = array.new<float>()
+var array<int>   fDDir   = array.new<int>()
 
 f_track_htf_fvg("15",  0.06, fvgMitMode, f15Lo,  f15Hi,  f15Dir)
 f_track_htf_fvg("60",  0.08, fvgMitMode, f60Lo,  f60Hi,  f60Dir)
@@ -447,7 +351,7 @@ f_track_htf_fvg("240", 0.10, fvgMitMode, f240Lo, f240Hi, f240Dir)
 f_track_htf_fvg("D",   0.12, fvgMitMode, fDLo,   fDHi,   fDDir)
 
 // ============================================================================
-// ÇİZİM & POI EŞLEŞTİRME YARDIMCILARI
+// ÇİZİM & POI EŞLEŞTİRME YARDIMCILARI (100% force_overlay=true · 0 plot())
 // ============================================================================
 var array<line>  drawnLines  = array.new<line>()
 var array<box>   drawnBoxes  = array.new<box>()
@@ -457,16 +361,6 @@ var string lastPoiSig = ""
 
 string lblSize = i_lblSize == "Çok Küçük" ? size.tiny : i_lblSize == "Normal" ? size.normal : size.small
 bool   isPill  = i_lblStyle == "Sade Kapsül"
-
-f_collect_batch(array<float> outPx, array<int> outPl, array<string> outTg, array<float> pxs, array<int> pls, array<string> tgs, float bandPct, bool sDW, bool sW, bool sD) =>
-    for i = 0 to array.size(pxs) - 1
-        float px     = array.get(pxs, i)
-        int   poolId = array.get(pls, i)
-        bool  ok     = (poolId == 3 and sDW) or (poolId == 2 and sW) or (poolId == 1 and sD)
-        if ok and math.abs(px - close) / math.max(close, 1.0) * 100.0 <= bandPct
-            array.push(outPx, px)
-            array.push(outPl, poolId)
-            array.push(outTg, array.get(tgs, i))
 
 f_collect_wt_batch(array<float> oLo, array<float> oHi, array<float> oSc, array<int> oRk, array<string> oTg, array<float> los, array<float> his, array<float> scs, array<int> rks, array<string> tgs, float bandPct, float minSc) =>
     for i = 0 to array.size(los) - 1
@@ -563,20 +457,11 @@ f_match_poi(float zLo, float zHi, float tolPct, bool usePDHL, bool useEM, bool u
     hit
 
 f_draw_line(array<line> lns, array<label> lbs, float px, string txt, color col, int lw, string lstyle, int xEnd, bool usePill, string lsz) =>
-    line ln = line.new(x1=math.max(0, bar_index - 1), y1=px, x2=xEnd, y2=px, xloc=xloc.bar_index, extend=extend.left, color=col, style=lstyle, width=lw)
+    line ln = line.new(x1=math.max(0, bar_index - 1), y1=px, x2=xEnd, y2=px, xloc=xloc.bar_index, extend=extend.left, color=col, style=lstyle, width=lw, force_overlay=true)
     color bg = usePill ? color.new(col, 12) : color.new(color.white, 100)
     color fg = usePill ? color.white : col
-    label lb = label.new(x=xEnd, y=px, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz)
+    label lb = label.new(x=xEnd, y=px, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz, force_overlay=true)
     array.push(lns, ln)
-    array.push(lbs, lb)
-
-f_draw_zone(array<box> bxs, array<label> lbs, float zLo, float zHi, string txt, color col, int lw, int xEnd, bool usePill, string lsz) =>
-    box bx = box.new(left=math.max(0, bar_index - 1), top=zHi, right=xEnd, bottom=zLo, xloc=xloc.bar_index, extend=extend.left, border_color=color.new(col, 25), border_width=lw, bgcolor=color.new(col, 84))
-    float mid = (zLo + zHi) * 0.5
-    color bg = usePill ? color.new(col, 10) : color.new(color.white, 100)
-    color fg = usePill ? color.white : col
-    label lb = label.new(x=xEnd, y=mid, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz)
-    array.push(bxs, bx)
     array.push(lbs, lb)
 
 f_draw_wt_zone(array<box> bxs, array<line> lns, array<label> lbs, float zLo, float zHi, string txt, color col, int rankNum, bool isPoi, bool isUsed, bool drawCenter, int xEnd, bool usePill, string lsz) =>
@@ -584,15 +469,15 @@ f_draw_wt_zone(array<box> bxs, array<line> lns, array<label> lbs, float zLo, flo
     int  bgTr  = isUsed ? 89 : isTop ? 66 : 75
     int  bdTr  = isUsed ? 62 : isTop ? 8  : 22
     int  lw    = isUsed ? 1  : isTop ? 2  : 1
-    box bx = box.new(left=math.max(0, bar_index - 1), top=zHi, right=xEnd, bottom=zLo, xloc=xloc.bar_index, extend=extend.left, border_color=color.new(col, bdTr), border_width=lw, bgcolor=color.new(col, bgTr))
+    box bx = box.new(left=math.max(0, bar_index - 1), top=zHi, right=xEnd, bottom=zLo, xloc=xloc.bar_index, extend=extend.left, border_color=color.new(col, bdTr), border_width=lw, bgcolor=color.new(col, bgTr), force_overlay=true)
     array.push(bxs, bx)
     float mid = (zLo + zHi) * 0.5
     if drawCenter
-        line cln = line.new(x1=math.max(0, bar_index - 1), y1=mid, x2=xEnd, y2=mid, xloc=xloc.bar_index, extend=extend.left, color=color.new(col, isUsed ? 68 : 35), style=line.style_dashed, width=1)
+        line cln = line.new(x1=math.max(0, bar_index - 1), y1=mid, x2=xEnd, y2=mid, xloc=xloc.bar_index, extend=extend.left, color=color.new(col, isUsed ? 68 : 35), style=line.style_dashed, width=1, force_overlay=true)
         array.push(lns, cln)
     color bg = usePill ? color.new(col, isUsed ? 58 : 6) : color.new(color.white, 100)
     color fg = usePill ? (isUsed ? color.rgb(90, 82, 72) : color.rgb(28, 25, 23)) : color.rgb(180, 115, 0)
-    label lb = label.new(x=xEnd, y=mid, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz)
+    label lb = label.new(x=xEnd, y=mid, text=txt, xloc=xloc.bar_index, yloc=yloc.price, color=bg, textcolor=fg, style=label.style_label_left, size=lsz, force_overlay=true)
     array.push(lbs, lb)
 
 f_wt_badges(float zLo, float zHi, string pHit, bool trackFresh, bool showPwcDir, float pwcVal, float dayH, float dayL) =>
@@ -616,8 +501,8 @@ f_draw_fvg_refs(array<box> bxs, array<label> lbs, array<float> fLo, array<float>
             float vHi = array.get(fHi, fi)
             float vMd = (vLo + vHi) * 0.5
             if math.abs(vMd - close) / math.max(close, 1.0) * 100.0 <= bandPct
-                box rbx = box.new(left=math.max(0, bar_index - 20), top=vHi, right=xEnd, bottom=vLo, xloc=xloc.bar_index, border_color=color.new(col, 45), border_style=line.style_dotted, border_width=1, bgcolor=color.new(col, 90))
-                label rlb = label.new(x=math.max(0, bar_index - 20), y=vHi, text=tfLbl + " (" + str.tostring(vLo, "#.0") + "–" + str.tostring(vHi, "#.0") + ")", xloc=xloc.bar_index, yloc=yloc.price, color=color.new(color.white, 100), textcolor=col, style=label.style_label_lower_left, size=size.tiny)
+                box rbx = box.new(left=math.max(0, bar_index - 20), top=vHi, right=xEnd, bottom=vLo, xloc=xloc.bar_index, border_color=color.new(col, 45), border_style=line.style_dotted, border_width=1, bgcolor=color.new(col, 90), force_overlay=true)
+                label rlb = label.new(x=math.max(0, bar_index - 20), y=vHi, text=tfLbl + " (" + str.tostring(vLo, "#.0") + "–" + str.tostring(vHi, "#.0") + ")", xloc=xloc.bar_index, yloc=yloc.price, color=color.new(color.white, 100), textcolor=col, style=label.style_label_lower_left, size=size.tiny, force_overlay=true)
                 array.push(bxs, rbx)
                 array.push(lbs, rlb)
 
@@ -676,22 +561,17 @@ if doRedraw
         label.delete(lb)
     array.clear(drawnLabels)
 
-array<float>  wLo   = array.new<float>()
-array<float>  wHi   = array.new<float>()
-array<float>  wSc   = array.new<float>()
-array<int>    wRk   = array.new<int>()
-array<string> wTg   = array.new<string>()
-array<float>  allPx = array.new<float>()
-array<int>    allPl = array.new<int>()
-array<string> allTg = array.new<string>()
+array<float>  wLo = array.new<float>()
+array<float>  wHi = array.new<float>()
+array<float>  wSc = array.new<float>()
+array<int>    wRk = array.new<int>()
+array<string> wTg = array.new<string>()
 
 ${wtTopIfs.join('\n')}
 
-${ttTopIfs.join('\n')}
-
 int rightX = bar_index + i_rightBars
 
-if doRedraw and i_weightMode
+if doRedraw
     int wn = array.size(wLo)
     if wn > 0
         f_sort_wt_live(wLo, wHi, wSc, wRk, wTg)
@@ -726,60 +606,6 @@ if doRedraw and i_weightMode
                     [sfx2, isUsedZ2] = f_wt_badges(zLo2, zHi2, pHit, i_wtFresh, i_wtPwcDir, effPwc, curDayH, curDayL)
                     f_draw_wt_zone(drawnBoxes, drawnLines, drawnLabels, zLo2, zHi2, array.get(wTg, wi) + sfx2, i_colWt, array.get(wRk, wi), pHit != "", isUsedZ2, i_wtCenterLn, rightX, isPill, lblSize)
                     upDrawn += 1
-
-if doRedraw and not i_weightMode
-    int n = array.size(allPx)
-    if n >= 2
-        for i = 0 to n - 2
-            int minIdx = i
-            for j = i + 1 to n - 1
-                if array.get(allPx, j) < array.get(allPx, minIdx)
-                    minIdx := j
-            if minIdx != i
-                float  tmpP = array.get(allPx, i)
-                int    tmpG = array.get(allPl, i)
-                string tmpT = array.get(allTg, i)
-                array.set(allPx, i, array.get(allPx, minIdx))
-                array.set(allPl, i, array.get(allPl, minIdx))
-                array.set(allTg, i, array.get(allTg, minIdx))
-                array.set(allPx, minIdx, tmpP)
-                array.set(allPl, minIdx, tmpG)
-                array.set(allTg, minIdx, tmpT)
-    int idx = 0
-    while idx < n
-        float  zLo  = array.get(allPx, idx)
-        float  zHi  = zLo
-        int    zPl  = array.get(allPl, idx)
-        string zTg  = array.get(allTg, idx)
-        int    zCnt = 1
-        if i_mergeZones
-            bool merging = true
-            while merging
-                if idx + 1 < n
-                    float nxt  = array.get(allPx, idx + 1)
-                    bool gapOk = (nxt - zHi) / math.max(zLo, 1.0) * 100.0 <= i_zoneGapPct
-                    bool maxOk = (nxt - zLo) / math.max(zLo, 1.0) * 100.0 <= i_maxZonePct
-                    if gapOk and maxOk
-                        idx  += 1
-                        zHi  := nxt
-                        zPl  := math.max(zPl, array.get(allPl, idx))
-                        zCnt += 1
-                    else
-                        merging := false
-                else
-                    merging := false
-        string poiHit = f_match_poi(zLo, zHi, i_poiTolPct, i_poiPDHL, i_poiEM, i_poiSwing, i_fvg15m, i_fvg1h, i_fvg4h, i_fvg1d, effPwc, effEm, livePdh, livePdl, livePwh, livePwl, swingHs, swingLs, f15Lo, f15Hi, f60Lo, f60Hi, f240Lo, f240Hi, fDLo, fDHi)
-        bool shouldDraw = not i_poiOnly or poiHit != "" or zPl == 3
-        if shouldDraw
-            color  col    = zPl == 3 ? i_colDW : zPl == 2 ? i_colW : i_colD
-            int    lw     = (zPl == 3 or poiHit != "") ? 2 : 1
-            string suffix = poiHit != "" ? "  [" + poiHit + "]" : ""
-            if zCnt >= 2 and zHi > zLo
-                string zTxt = "BÖLGE (" + str.tostring(zCnt) + ")  " + str.tostring(zLo, "#.00") + "–" + str.tostring(zHi, "#.00") + suffix
-                f_draw_zone(drawnBoxes, drawnLabels, zLo, zHi, zTxt, col, lw, rightX, isPill, lblSize)
-            else
-                f_draw_line(drawnLines, drawnLabels, zLo, zTg + suffix, col, lw, line.style_solid, rightX, isPill, lblSize)
-        idx += 1
 
 if doRedraw and i_showPWC and activeSym != "" and effPwc > 0.0 and math.abs(effPwc - close) / math.max(close, 1.0) * 100.0 <= math.max(i_bandPct * 2.0, 20.0)
     f_draw_line(drawnLines, drawnLabels, effPwc, "PWC (" + activeShort + ")  " + str.tostring(effPwc, "#.00"), i_colPWC, 1, line.style_dashed, rightX, isPill, lblSize)
@@ -818,17 +644,14 @@ export function generateTradingViewPineScript({
   decimals,
   asOfDate,
 }: PineExportOptions): string {
-  const weightedZones =
-    mode === 'weighted'
-      ? levels.slice(0, 48).map((lv) => ({
-          price: lv.price,
-          zoneLow: lv.zoneLow,
-          zoneHigh: lv.zoneHigh,
-          score: lv.score,
-          rank: lv.rank,
-          dominantTf: lv.dominantTf,
-        }))
-      : [];
+  const weightedZones = levels.slice(0, 48).map((lv) => ({
+    price: lv.price,
+    zoneLow: lv.zoneLow,
+    zoneHigh: lv.zoneHigh,
+    score: lv.score,
+    rank: lv.rank,
+    dominantTf: lv.dominantTf,
+  }));
   return generateMultiSymbolPineScript(
     [
       {

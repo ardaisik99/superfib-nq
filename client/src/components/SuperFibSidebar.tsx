@@ -213,8 +213,8 @@ export const SuperFibSidebar: React.FC<SuperFibSidebarProps> = ({
       {/* Header */}
       <div className="sidebar-head">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Layers size={16} color="#2563eb" />
-          <h3 className="sidebar-title">SuperFib seviyeleri</h3>
+          <Layers size={16} color="#d97706" />
+          <h3 className="sidebar-title">SuperFib Bölgeleri</h3>
         </div>
         <button className="ghost-icon-btn" onClick={onOpenSettings} title="Ayarlar">
           <SlidersHorizontal size={15} />

@@ -111,7 +111,7 @@ export const LevelsTable: React.FC<LevelsTableProps> = ({
         <div>
           <h2 className="card-title">
             {mode === 'weighted'
-              ? 'Ağırlıklı SuperFib Bölgeleri Tablosu'
+              ? 'SuperFib Bölgeleri Tablosu'
               : 'Klasik Tekrar Eden SuperFib Seviyeleri (2x – 6x+)'}
           </h2>
           <p className="card-sub">

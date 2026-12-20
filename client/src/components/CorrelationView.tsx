@@ -72,7 +72,7 @@ export const CorrelationView: React.FC<CorrelationViewProps> = ({
           <div>
             <h2 className="card-title">Çoklu Enstrüman SuperFib Korelasyon Ekranı (NQ · NVDA · TSLA · SPX)</h2>
             <p className="card-sub">
-              Her enstrümanın SuperFib seviyeleri yalnızca kendi geçmiş kapanmış mumlarından bağımsız olarak hesaplanır ({mode === 'weighted' ? 'Mod B: Ağırlıklı Bölgeler' : 'Mod A: Klasik Tekrar Seviyeleri'}).
+              Her enstrümanın SuperFib sarı bölgeleri yalnızca kendi geçmiş kapanmış mumlarından bağımsız olarak hesaplanır (Aylık 3× · Haftalık 2× · Günlük 1×).
             </p>
           </div>
           <button className="btn" onClick={() => loadData(true)} disabled={loading}>

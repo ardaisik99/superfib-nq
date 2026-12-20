@@ -149,7 +149,7 @@ class SuperFibBackgroundRenderer implements IPrimitivePaneRenderer {
         }
       }
 
-      // 2. Mode B Weighted Shaded Zone Bands
+      // 2. SuperFib Golden-Yellow Zone Bands (matching TradingView 1:1)
       if (data.showSuperFib && data.mode === 'weighted') {
         for (const lv of data.levels) {
           const yHi = series.priceToCoordinate(lv.zoneHigh);
@@ -159,11 +159,31 @@ class SuperFibBackgroundRenderer implements IPrimitivePaneRenderer {
           const bot = Math.max(yHi, yLo);
           if (bot < -20 || top > H + 20) continue;
 
-          const col = TF_COLORS[lv.dominantTf];
+          const h = Math.max(4, bot - top);
           const isHot =
             data.hoveredLevelId === lv.id || data.selectedLevelId === lv.id;
-          ctx.fillStyle = hexToRgba(col, isHot ? 0.22 : lv.rank <= 4 ? 0.11 : 0.065);
-          ctx.fillRect(0, top, W, Math.max(3, bot - top));
+          const isTop = lv.rank <= 4;
+          ctx.fillStyle = isHot
+            ? 'rgba(245, 190, 15, 0.30)'
+            : isTop
+            ? 'rgba(245, 190, 15, 0.22)'
+            : 'rgba(245, 190, 15, 0.14)';
+          ctx.fillRect(0, top, W, h);
+
+          // Crisp golden top & bottom zone border lines
+          ctx.strokeStyle = isHot
+            ? 'rgba(180, 115, 0, 0.92)'
+            : isTop
+            ? 'rgba(217, 152, 6, 0.78)'
+            : 'rgba(217, 152, 6, 0.52)';
+          ctx.lineWidth = isHot ? 1.5 : isTop ? 1.15 : 0.85;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.moveTo(0, top);
+          ctx.lineTo(W, top);
+          ctx.moveTo(0, top + h);
+          ctx.lineTo(W, top + h);
+          ctx.stroke();
         }
       }
 
@@ -472,19 +492,19 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
               leftTxt = `D ${lv.repeatCount}x`;
             }
           } else if (!isClassic) {
-            lineCol = TF_COLORS[lv.dominantTf];
-            pillFill = TF_COLORS[lv.dominantTf];
-            rightPillBg = hexToRgba(TF_COLORS[lv.dominantTf], 0.11);
-            rightPillText = TF_COLORS[lv.dominantTf];
-            leftTxt = `#${lv.rank} ${TF_SHORT[lv.dominantTf]}`;
+            lineCol = '#ca8a04';
+            pillFill = '#f5be0f';
+            rightPillBg = '#fef3c7';
+            rightPillText = '#92400e';
+            leftTxt = `#${lv.rank} (${lv.score.toFixed(1)}·${TF_SHORT[lv.dominantTf]})`;
           }
 
-          // Crisp horizontal line spanning full chart pane
+          // Crisp horizontal dashed center line spanning full chart pane
           const isTTConfluence = isTT && Boolean(lv.ttPool?.includes('+'));
           ctx.beginPath();
           ctx.strokeStyle = lineCol;
           ctx.lineWidth = isHot
-            ? 2.4
+            ? 2.2
             : isTTConfluence
             ? 2.0
             : isTT && lv.ttPool === 'M'
@@ -500,14 +520,14 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
             : isClassic
             ? 1.15
             : lv.rank <= 4
-            ? 1.45
-            : 1.05;
+            ? 1.25
+            : 0.95;
           ctx.setLineDash(
-            isHot || isClassic || (isTT && (isTTConfluence || lv.ttPool !== 'D' || (lv.repeatCount || 0) >= 4)) || (!isTT && lv.rank <= 4)
+            isHot || isClassic || (isTT && (isTTConfluence || lv.ttPool !== 'D' || (lv.repeatCount || 0) >= 4))
               ? []
-              : [5, 3]
+              : [5, 4]
           );
-          ctx.globalAlpha = isHot || isTTConfluence || (isTT && lv.ttPool === 'M') ? 1 : isTT && lv.ttPool === 'D' ? 0.72 : 0.85;
+          ctx.globalAlpha = isHot ? 1 : !isTT && !isClassic ? 0.78 : isTTConfluence || (isTT && lv.ttPool === 'M') ? 1 : isTT && lv.ttPool === 'D' ? 0.72 : 0.85;
           ctx.moveTo(0, y);
           ctx.lineTo(W, y);
           ctx.stroke();
@@ -523,7 +543,7 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
           drawRoundedRect(ctx, lx, y - lbh / 2, lbw, lbh, 5);
           ctx.fillStyle = pillFill;
           ctx.fill();
-          ctx.fillStyle = '#ffffff';
+          ctx.fillStyle = !isTT && !isClassic ? '#1c1917' : '#ffffff';
           ctx.textAlign = 'center';
           ctx.fillText(leftTxt, lx + lbw / 2, y + 0.5);
           ctx.textAlign = 'left';
@@ -539,11 +559,11 @@ class SuperFibForegroundRenderer implements IPrimitivePaneRenderer {
           ctx.fillStyle = isHot ? pillFill : rightPillBg;
           ctx.fill();
           if (!isHot) {
-            ctx.strokeStyle = hexToRgba(lineCol, 0.25);
-            ctx.lineWidth = 0.8;
+            ctx.strokeStyle = hexToRgba(lineCol, 0.35);
+            ctx.lineWidth = 0.85;
             ctx.stroke();
           }
-          ctx.fillStyle = isHot ? '#ffffff' : rightPillText;
+          ctx.fillStyle = isHot ? (!isTT && !isClassic ? '#1c1917' : '#ffffff') : rightPillText;
           ctx.fillText(priceTxt, pbx + 6, y + 0.5);
         }
       } else {

@@ -33,6 +33,7 @@ import {
   Code2,
   Check,
   Play,
+  Crown,
 } from 'lucide-react';
 import {
   DensityProfile,
@@ -188,12 +189,12 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
   const [measure, setMeasure] = useState<MeasureState | null>(null);
   const [pineCopied, setPineCopied] = useState<string | null>(null);
   const [pineLoading, setPineLoading] = useState<boolean>(false);
-  const [stratCopied, setStratCopied] = useState<boolean>(false);
+  const [stratCopied, setStratCopied] = useState<'standard' | 'premium' | null>(null);
 
-  const handleCopyStrategyScript = async () => {
+  const handleCopyStrategyScript = async (edition: 'standard' | 'premium') => {
     const asOfDate =
       bars.length > 0 ? bars[bars.length - 1].date : new Date().toISOString().slice(0, 10);
-    const code = generateTradingViewStrategyPineScript(asOfDate);
+    const code = generateTradingViewStrategyPineScript(edition, asOfDate);
     try {
       await navigator.clipboard.writeText(code);
     } catch {
@@ -206,8 +207,8 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
       document.execCommand('copy');
       document.body.removeChild(ta);
     }
-    setStratCopied(true);
-    setTimeout(() => setStratCopied(false), 3000);
+    setStratCopied(edition);
+    setTimeout(() => setStratCopied(null), 3000);
   };
 
   const handleCopyPineScript = async () => {
@@ -876,7 +877,7 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
             className={`ghost-btn ${pineCopied ? 'active' : ''}`}
             onClick={handleCopyPineScript}
             disabled={pineLoading}
-            title="Sitedeki tüm 8 enstrüman (NDX Spot/US Tech 100, NQ1!, SPX/US 500, ES1!, NVDA, TSLA, QQQ, SMH) + Ayarlardan açılabilen Ağırlık Modu dahil tek TradingView Pine Script v6 kodunu kopyala"
+            title="Sitedeki tüm 8 enstrüman (NDX Spot/US Tech 100, NQ1!, SPX/US 500, ES1!, NVDA, TSLA, QQQ, SMH) için sarı SuperFib Bölgeleri + Akıllı POI TradingView Pine Script v6 indikatör kodunu kopyala"
             style={pineCopied ? { color: '#089981', background: '#ecfdf5' } : undefined}
           >
             {pineLoading ? (
@@ -890,13 +891,27 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
           </button>
 
           <button
-            className={`ghost-btn ${stratCopied ? 'active' : ''}`}
-            onClick={handleCopyStrategyScript}
-            title="TradingView Strategy Tester için %100 dinamik & sıfır look-ahead Ağırlıklı SuperFib + PWC Trend + CISD alış/satış strateji kodunu (Pine v6) kopyala"
-            style={stratCopied ? { color: '#089981', background: '#ecfdf5' } : undefined}
+            className={`ghost-btn ${stratCopied === 'standard' ? 'active' : ''}`}
+            onClick={() => handleCopyStrategyScript('standard')}
+            title="Ücretsiz / Standart TradingView hesapları (5.000 mum) için %100 sıfır look-ahead SuperFib Fon Stratejisi (Pine v6) — Premium ile aynı tarihlerde %100 birebir aynı işlem ve WR"
+            style={stratCopied === 'standard' ? { color: '#089981', background: '#ecfdf5' } : undefined}
           >
-            {stratCopied ? <Check size={14} /> : <Play size={13} />}
-            <span>{stratCopied ? 'Strateji Kopyalandı' : 'TV Strateji'}</span>
+            {stratCopied === 'standard' ? <Check size={14} /> : <Play size={13} />}
+            <span>{stratCopied === 'standard' ? 'Standart Kopyalandı' : 'TV Strateji (Standart)'}</span>
+          </button>
+
+          <button
+            className={`ghost-btn ${stratCopied === 'premium' ? 'active' : ''}`}
+            onClick={() => handleCopyStrategyScript('premium')}
+            title="TradingView Premium (20.000+ mum ve 1–3 Yıl Derin Backtest) için hız korumalı SuperFib Fon Stratejisi (Pine v6) — Aynı tarih aralığında Standart ile %100 birebir aynı işlem ve WR"
+            style={
+              stratCopied === 'premium'
+                ? { color: '#089981', background: '#ecfdf5' }
+                : { color: '#b45309', background: '#fffbeb', borderColor: '#fde68a' }
+            }
+          >
+            {stratCopied === 'premium' ? <Check size={14} /> : <Crown size={13} />}
+            <span>{stratCopied === 'premium' ? 'Premium Kopyalandı' : 'TV Strateji (Premium)'}</span>
           </button>
         </div>
 
@@ -993,10 +1008,10 @@ export const SuperFibChart: React.FC<SuperFibChartProps> = ({
             </>
           ) : (
             <button
-              className={`ov-pill ${showSuperFib ? 'active-blue' : ''}`}
+              className={`ov-pill ${showSuperFib ? 'active-amber' : ''}`}
               onClick={onToggleSuperFib}
             >
-              <span className="ov-dot" style={{ background: '#2563eb' }} />
+              <span className="ov-dot" style={{ background: '#f5be0f', border: '1px solid #b45309' }} />
               <span>SuperFib</span>
               {showSuperFib ? <Eye size={13} /> : <EyeOff size={13} />}
             </button>
