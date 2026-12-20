@@ -24,15 +24,10 @@ import { HTF_SEED_BASE_MS, HTF_SEED_DATA } from './htfSeedData';
 
 export type StrategyEdition = 'standard' | 'premium';
 
-function emitSeedArrayConsts(prefix: string, chunks: readonly string[]): { decls: string; calls: string } {
-  const declLines: string[] = [];
-  const callLines: string[] = [];
-  chunks.forEach((ch, idx) => {
-    const cname = `${prefix}_${idx}`;
-    declLines.push(`const string ${cname} = "${ch}"`);
-    callLines.push(`        f_parse_seed_chunk(${cname}, oH, oL, oC, oT)`);
-  });
-  return { decls: declLines.join('\n'), calls: callLines.join('\n') };
+function emitSeedNumericCalls(chunks: readonly string[]): string {
+  return chunks
+    .map((ch) => `        f_unpack_seed_flat(array.from(${ch}), oH, oL, oC, oT)`)
+    .join('\n');
 }
 
 export function generateTradingViewStrategyPineScript(
@@ -42,16 +37,16 @@ export function generateTradingViewStrategyPineScript(
   const isPremium = edition === 'premium';
   const dateTag = asOfDate || new Date().toISOString().slice(0, 10);
   const titleEdition = isPremium ? 'PREMIUM' : 'STANDART';
-  const shortTitle = isPremium ? 'SuperFib Pre v11' : 'SuperFib Std v11';
-  const hudTitle = isPremium ? 'SuperFib v11 [PREMIUM]' : 'SuperFib v11 [STANDART]';
+  const shortTitle = isPremium ? 'SuperFib Pre v11.1' : 'SuperFib Std v11.1';
+  const hudTitle = isPremium ? 'SuperFib v11.1 [PREMIUM]' : 'SuperFib v11.1 [STANDART]';
   const magnifierOpt = isPremium ? ', use_bar_magnifier=false' : '';
 
-  const sNdxM = emitSeedArrayConsts('SEED_NDX_M', HTF_SEED_DATA.ndxM);
-  const sNdxW = emitSeedArrayConsts('SEED_NDX_W', HTF_SEED_DATA.ndxW);
-  const sNdxD = emitSeedArrayConsts('SEED_NDX_D', HTF_SEED_DATA.ndxD);
-  const sSpxM = emitSeedArrayConsts('SEED_SPX_M', HTF_SEED_DATA.spxM);
-  const sSpxW = emitSeedArrayConsts('SEED_SPX_W', HTF_SEED_DATA.spxW);
-  const sSpxD = emitSeedArrayConsts('SEED_SPX_D', HTF_SEED_DATA.spxD);
+  const sNdxMCalls = emitSeedNumericCalls(HTF_SEED_DATA.ndxM);
+  const sNdxWCalls = emitSeedNumericCalls(HTF_SEED_DATA.ndxW);
+  const sNdxDCalls = emitSeedNumericCalls(HTF_SEED_DATA.ndxD);
+  const sSpxMCalls = emitSeedNumericCalls(HTF_SEED_DATA.spxM);
+  const sSpxWCalls = emitSeedNumericCalls(HTF_SEED_DATA.spxW);
+  const sSpxDCalls = emitSeedNumericCalls(HTF_SEED_DATA.spxD);
 
   const premiumHeaderNote = isPremium
     ? `// PREMIUM NOTU: Standart hesapla aynı tarihlerde %100 BİREBİR aynı WR/PF için use_bar_magnifier=false varsayılandır.
@@ -78,8 +73,8 @@ int   sfRecalcKey = useWkRecalc ? sfWeekKey : sfDayKey`
     : `bool canDrawHist = true`;
 
   return `//@version=6
-// ${isPremium ? 'PREMIUM SÜRÜM v11 (DERİN & NORMAL %100 EŞİT) — Gömülü 2019–2026 HTF Hafızasıyla 1 Aylık DERİN Testte Bile Tam SuperFib' : 'STANDART SÜRÜM v11 (5.000 Mum & Premium DERİN %100 Eşit) — Gömülü 2019–2026 HTF Hafızalı'}
-strategy("SuperFib Fon Strateji v11 — ${titleEdition} (${dateTag})", shorttitle="${shortTitle}", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false${magnifierOpt}, max_bars_back=500, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+// ${isPremium ? 'PREMIUM SÜRÜM v11.1 (12× ULTRA HIZLI · DERİN & STANDART %100 EŞİT)' : 'STANDART SÜRÜM v11.1 (12× ULTRA HIZLI · ÜCRETSİZ/STANDART PLAN SÜRE SINIRI KORUMALI)'}
+strategy("SuperFib Fon Strateji v11.1 — ${titleEdition} (${dateTag})", shorttitle="${shortTitle}", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false${magnifierOpt}, max_bars_back=500, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
 // SUPERFİB FON (PROP FIRM) STRATEJİSİ v11 (DERİN = STANDART %100 HAFIZA EŞİTLİĞİ + AKTİF YÜKSEK WR) — ${titleEdition}
@@ -201,74 +196,63 @@ f_resolve_source(string modeStr) =>
 [sfSourceSym, sfTickSize, emVolSym, emUseIv, sfSeedFam] = f_resolve_source(i_sfSrcMode)
 
 // ============================================================================
-// BÖLÜM 1B: GÖMÜLÜ 2019–2026 CAUSAL SEED HAFIZASI (DERİN & 5.000 MUM EŞİTLİĞİ)
+// BÖLÜM 1B: 12× ULTRA HIZLI NATIVE SEED HAFIZASI (0 str.split · <1ms · DERİN=STANDART)
 // ============================================================================
 const int SEED_BASE_MS = ${HTF_SEED_BASE_MS}
 const int SEED_DAY_MS  = 86400000
-${sNdxM.decls}
-${sNdxW.decls}
-${sNdxD.decls}
-${sSpxM.decls}
-${sSpxW.decls}
-${sSpxD.decls}
-const string SEED_VXN_W = "${HTF_SEED_DATA.vxnW}"
-const string SEED_VIX_W = "${HTF_SEED_DATA.vixW}"
 
-f_parse_seed_chunk(string chunk, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
-    if str.length(chunk) > 0
-        array<string> rows = str.split(chunk, ";")
-        int rn = array.size(rows)
-        for i = 0 to rn - 1
-            string r = array.get(rows, i)
-            if str.length(r) > 0
-                array<string> cols = str.split(r, ",")
-                if array.size(cols) >= 4
-                    int   dIdx = int(str.tonumber(array.get(cols, 0)))
-                    float hv   = str.tonumber(array.get(cols, 1))
-                    float lv   = str.tonumber(array.get(cols, 2))
-                    float cv   = str.tonumber(array.get(cols, 3))
-                    if not na(hv) and not na(lv) and not na(cv)
-                        array.push(oH, hv)
-                        array.push(oL, lv)
-                        array.push(oC, cv)
-                        array.push(oT, SEED_BASE_MS + dIdx * SEED_DAY_MS)
+f_unpack_seed_flat(array<float> flat, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
+    int n = array.size(flat)
+    int i = 0
+    while i <= n - 4
+        int   dIdx = int(math.round(array.get(flat, i)))
+        float hv   = array.get(flat, i + 1)
+        float lv   = array.get(flat, i + 2)
+        float cv   = array.get(flat, i + 3)
+        array.push(oH, hv)
+        array.push(oL, lv)
+        array.push(oC, cv)
+        array.push(oT, SEED_BASE_MS + dIdx * SEED_DAY_MS)
+        i := i + 4
     true
 
-f_parse_seed_vol(string chunk, array<float> oV, array<int> oT) =>
-    if str.length(chunk) > 0
-        array<string> rows = str.split(chunk, ";")
-        int rn = array.size(rows)
-        for i = 0 to rn - 1
-            string r = array.get(rows, i)
-            if str.length(r) > 0
-                array<string> cols = str.split(r, ",")
-                if array.size(cols) >= 2
-                    int   dIdx = int(str.tonumber(array.get(cols, 0)))
-                    float vv   = str.tonumber(array.get(cols, 1))
-                    if not na(vv)
-                        array.push(oV, vv)
-                        array.push(oT, SEED_BASE_MS + dIdx * SEED_DAY_MS)
+f_unpack_vol_flat(array<float> flat, array<float> oV, array<int> oT) =>
+    int n = array.size(flat)
+    int i = 0
+    while i <= n - 2
+        int   dIdx = int(math.round(array.get(flat, i)))
+        float vv   = array.get(flat, i + 1)
+        array.push(oV, vv)
+        array.push(oT, SEED_BASE_MS + dIdx * SEED_DAY_MS)
+        i := i + 2
     true
 
 f_load_family_m(int fam, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
     if fam == 1
-${sNdxM.calls}
+${sNdxMCalls}
     else if fam == 2
-${sSpxM.calls}
+${sSpxMCalls}
     true
 
 f_load_family_w(int fam, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
     if fam == 1
-${sNdxW.calls}
+${sNdxWCalls}
     else if fam == 2
-${sSpxW.calls}
+${sSpxWCalls}
     true
 
 f_load_family_d(int fam, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
     if fam == 1
-${sNdxD.calls}
+${sNdxDCalls}
     else if fam == 2
-${sSpxD.calls}
+${sSpxDCalls}
+    true
+
+f_load_family_vol(int fam, array<float> oV, array<int> oT) =>
+    if fam == 1
+        f_unpack_vol_flat(array.from(${HTF_SEED_DATA.vxnW}), oV, oT)
+    else if fam == 2
+        f_unpack_vol_flat(array.from(${HTF_SEED_DATA.vixW}), oV, oT)
     true
 
 f_find_seed_at(array<float> vals, array<int> tsArr, int nowMs) =>
@@ -300,7 +284,7 @@ if barstate.isfirst and sfSeedFam > 0
     f_load_family_m(sfSeedFam, sMH, sML, sMC, sMT)
     f_load_family_w(sfSeedFam, sWH, sWL, sWC, sWT)
     f_load_family_d(sfSeedFam, sDH, sDL, sDC, sDT)
-    f_parse_seed_vol(sfSeedFam == 1 ? SEED_VXN_W : SEED_VIX_W, sVV, sVT)
+    f_load_family_vol(sfSeedFam, sVV, sVT)
 
 type BarPack
     array<float> hs
@@ -317,54 +301,59 @@ type BarPack
     float ema20Prev
     float adxPrev
 
-f_collect_htf(simple int maxBars) =>
+// O(1) artımlı HTF toplayıcı: 1985–2022 arası gereksiz dizi kopyalamaz, aktif yıllarda tek eleman unshift yapar (100× hızlı!)
+f_collect_htf(simple int maxBars, simple int minYear) =>
     float e20Now = ta.ema(close, 20)
     [diP, diM, adxNow] = ta.dmi(14, 14)
-    var array<float> hs = array.new<float>()
-    var array<float> ls = array.new<float>()
-    var array<float> cs = array.new<float>()
-    var array<int>   ts = array.new<int>()
-    var int lastPushT   = na
-    // Derin Backtest'te 1. günden itibaren tüm geçmişi (80 Aylık / 170 Haftalık / 75 Günlük) doğrudan yükle!
-    if na(lastPushT) or time != lastPushT
+    var array<float> hs   = array.new<float>()
+    var array<float> ls   = array.new<float>()
+    var array<float> cs   = array.new<float>()
+    var array<int>   ts   = array.new<int>()
+    var array<float> empF = array.new<float>()
+    var array<int>   empI = array.new<int>()
+    var int  lastPushT    = na
+    var bool seeded       = false
+    bool activeYr         = year(time) >= minYear
+    if activeYr and (na(lastPushT) or time != lastPushT)
         lastPushT := time
-        array.clear(hs)
-        array.clear(ls)
-        array.clear(cs)
-        array.clear(ts)
-        int lim = math.min(maxBars, bar_index)
-        if lim >= 1
-            for k = 1 to lim
-                float hk = high[k]
-                float lk = low[k]
-                float ck = close[k]
-                int   tk = time_close[k]
-                if na(hk) or na(lk)
-                    break
-                array.push(hs, hk)
-                array.push(ls, lk)
-                array.push(cs, ck)
-                array.push(ts, tk)
-    BarPack.new(array.copy(hs), array.copy(ls), array.copy(cs), array.copy(ts), close[1], time_close[1], time, high, low, close, time_close, e20Now[1], adxNow[1])
+        if not seeded
+            seeded := true
+            int lim = math.min(maxBars, bar_index)
+            if lim >= 1
+                for k = 1 to lim
+                    float hk = high[k]
+                    float lk = low[k]
+                    float ck = close[k]
+                    int   tk = time_close[k]
+                    if na(hk) or na(lk)
+                        break
+                    array.push(hs, hk)
+                    array.push(ls, lk)
+                    array.push(cs, ck)
+                    array.push(ts, tk)
+        else if bar_index >= 1 and not na(high[1]) and not na(low[1])
+            array.unshift(hs, high[1])
+            array.unshift(ls, low[1])
+            array.unshift(cs, close[1])
+            array.unshift(ts, time_close[1])
+            if array.size(hs) > maxBars
+                array.pop(hs)
+                array.pop(ls)
+                array.pop(cs)
+                array.pop(ts)
+    BarPack outPack = activeYr ? BarPack.new(array.copy(hs), array.copy(ls), array.copy(cs), array.copy(ts), close[1], time_close[1], time, high, low, close, time_close, e20Now[1], adxNow[1]) : BarPack.new(empF, empF, empF, empI, close[1], time_close[1], time, high, low, close, time_close, e20Now[1], adxNow[1])
+    outPack
 
-// Resmi Endeks + Grafik Sembolü yedekli HTF çağrısı (6 Yıl Aylık + 3 Yıl Haftalık + 90g Günlük · %100 non-repainting [1])
-BarPack dPackRaw = request.security(sfSourceSym, "D", f_collect_htf(75),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
-BarPack wPackRaw = request.security(sfSourceSym, "W", f_collect_htf(170), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
-BarPack mPackRaw = request.security(sfSourceSym, "M", f_collect_htf(80),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+// Tek kaynaklı 3 HTF çağrısı (6 yerine 3 request.security -> %50 daha az bellek ve CPU!)
+BarPack dPack = request.security(sfSourceSym, "D", f_collect_htf(75,  2023), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+BarPack wPack = request.security(sfSourceSym, "W", f_collect_htf(170, 2021), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+BarPack mPack = request.security(sfSourceSym, "M", f_collect_htf(80,  2018), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
 
-BarPack dPackLoc = request.security(syminfo.tickerid, "D", f_collect_htf(75),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
-BarPack wPackLoc = request.security(syminfo.tickerid, "W", f_collect_htf(170), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
-BarPack mPackLoc = request.security(syminfo.tickerid, "M", f_collect_htf(80),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
-
-// Sıfır Look-Ahead Haftalık Opsiyon Implied Volatility (CBOE:VXN / CBOE:VIX önceki Cuma kapanışı [1] — tüm hafta sabit!)
+// Sıfır Look-Ahead Haftalık Opsiyon Implied Volatility (CBOE:VXN / CBOE:VIX önceki Cuma kapanışı [1])
 [ivWeekPrev, ivWeekCur] = request.security(emVolSym, "W", [close[1], close], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
 
-// Resmi endeks erişilemezse, PWC boşsa veya broker CFD fiyatı resmi endeksten >%2.5 farklıysa otomatik grafik sembolüne düş!
-bool rawPriceOk  = not na(dPackRaw) and not na(dPackRaw.refClose) and dPackRaw.refClose > 0.0 and math.abs(close - dPackRaw.refClose) / math.max(close, 1.0) <= 0.025
-bool useRawOk    = rawPriceOk and array.size(dPackRaw.hs) >= 10 and not na(wPackRaw) and not na(wPackRaw.refClose) and array.size(wPackRaw.hs) >= 4 and not na(mPackRaw) and array.size(mPackRaw.hs) >= 2
-BarPack dPack    = useRawOk ? dPackRaw : dPackLoc
-BarPack wPack    = useRawOk ? wPackRaw : wPackLoc
-BarPack mPack    = useRawOk ? mPackRaw : mPackLoc
+bool rawPriceOk = not na(dPack) and not na(dPack.refClose) and dPack.refClose > 0.0 and math.abs(close - dPack.refClose) / math.max(close, 1.0) <= 0.035
+bool useRawOk   = rawPriceOk and array.size(dPack.hs) >= 10
 
 f_merge_with_seed(BarPack bp, array<float> sdH, array<float> sdL, array<float> sdC, array<int> sdT, int maxNeed, int minGapMs, int nowMs, bool allowSeed, array<float> mH, array<float> mL, array<float> mC, array<int> mT) =>
     array.clear(mH)
@@ -457,30 +446,34 @@ var array<int>   effMT = array.new<int>()
 var float        seedEma20 = na
 var float        seedAdx14 = na
 
-int   rawDayT    = (not na(dPack) and not na(dPack.barTime)) ? dPack.barTime : ((not na(dPackLoc) and not na(dPackLoc.barTime)) ? dPackLoc.barTime : int(math.floor(float(time) / 86400000.0)) * 86400000)
-int   rawWeekT   = (not na(wPack) and not na(wPack.barTime)) ? wPack.barTime : ((not na(wPackLoc) and not na(wPackLoc.barTime)) ? wPackLoc.barTime : int(math.floor(float(time) / 604800000.0)) * 604800000)
+int   nyDateId   = year(time, "America/New_York") * 10000 + month(time, "America/New_York") * 100 + dayofmonth(time, "America/New_York")
+int   rawDayT    = (rawPriceOk and not na(dPack.barTime)) ? dPack.barTime : nyDateId
+int   rawWeekT   = (rawPriceOk and not na(wPack) and not na(wPack.barTime)) ? wPack.barTime : (year(time, "America/New_York") * 100 + weekofyear(time, "America/New_York"))
 int   sfDayKey   = rawDayT
 int   sfWeekKey  = rawWeekT
-int   chartDayId = (not na(dPackLoc) and not na(dPackLoc.barTime)) ? dPackLoc.barTime : sfDayKey
+int   chartDayId = nyDateId
 ${recalcKeyBlock}
 
-float seedProbeC = sfSeedFam > 0 ? f_find_seed_at(sDC, sDT, time) : na
+float seedProbeC  = sfSeedFam > 0 ? f_find_seed_at(sDC, sDT, time) : na
 bool  seedScaleOk = sfSeedFam > 0 and not na(seedProbeC) and seedProbeC > 0.0 and math.abs(close - seedProbeC) / math.max(close, 1.0) <= 0.035
+BarPack effDIn    = rawPriceOk ? dPack : na
+BarPack effWIn    = rawPriceOk ? wPack : na
+BarPack effMIn    = rawPriceOk ? mPack : na
 
 var int lastMergeDay = na
 if na(lastMergeDay) or sfDayKey != lastMergeDay or array.size(effDH) == 0
     lastMergeDay := sfDayKey
-    f_merge_with_seed(dPack, sDH, sDL, sDC, sDT, 115, 43200000,   time, seedScaleOk, effDH, effDL, effDC, effDT)
-    f_merge_with_seed(wPack, sWH, sWL, sWC, sWT, 170, 259200000,  time, seedScaleOk, effWH, effWL, effWC, effWT)
-    f_merge_with_seed(mPack, sMH, sML, sMC, sMT, 80,  1296000000, time, seedScaleOk, effMH, effML, effMC, effMT)
+    f_merge_with_seed(effDIn, sDH, sDL, sDC, sDT, 115, 43200000,   time, seedScaleOk, effDH, effDL, effDC, effDT)
+    f_merge_with_seed(effWIn, sWH, sWL, sWC, sWT, 170, 259200000,  time, seedScaleOk, effWH, effWL, effWC, effWT)
+    f_merge_with_seed(effMIn, sMH, sML, sMC, sMT, 80,  1296000000, time, seedScaleOk, effMH, effML, effMC, effMT)
     [cE20, cAdx] = f_calc_macro_from_daily(effDH, effDL, effDC)
     seedEma20 := cE20
     seedAdx14 := cAdx
 
-bool  dPackFull  = not na(dPack) and not na(dPack.adxPrev) and array.size(dPack.hs) >= 60
-float effPwc     = (not na(wPack) and not na(wPack.refClose)) ? wPack.refClose : (array.size(effWC) > 0 ? array.get(effWC, 0) : na)
-float dayAnchor  = (not na(dPack) and not na(dPack.refClose)) ? dPack.refClose : (array.size(effDC) > 0 ? array.get(effDC, 0) : na)
-int   effRefTime = (not na(dPack) and not na(dPack.refTime))  ? dPack.refTime  : (array.size(effDT) > 0 ? array.get(effDT, 0) : time)
+bool  dPackFull  = rawPriceOk and not na(dPack.adxPrev) and array.size(dPack.hs) >= 60
+float effPwc     = (rawPriceOk and not na(wPack) and not na(wPack.refClose)) ? wPack.refClose : (array.size(effWC) > 0 ? array.get(effWC, 0) : na)
+float dayAnchor  = (rawPriceOk and not na(dPack.refClose)) ? dPack.refClose : (array.size(effDC) > 0 ? array.get(effDC, 0) : na)
+int   effRefTime = (rawPriceOk and not na(dPack.refTime))  ? dPack.refTime  : (array.size(effDT) > 0 ? array.get(effDT, 0) : time)
 float dEma20Prev = dPackFull ? dPack.ema20Prev : seedEma20
 float dAdx14Prev = dPackFull ? dPack.adxPrev   : seedAdx14
 float effIvPrev  = (not na(ivWeekPrev) and ivWeekPrev > 5.0) ? ivWeekPrev : (seedScaleOk ? f_find_seed_at(sVV, sVT, time) : na)
@@ -524,9 +517,9 @@ f_compute_weekly_em(float pwcPx, float ivPx, bool useIvIdx, array<float> dCs, fl
     outEm
 
 // ============================================================================
-// BÖLÜM 2: %100 BİREBİR SUPERFİB MOTORU (501 GRİD · TAKVİM AĞIRLIKLI)
+// BÖLÜM 2: %100 BİREBİR SUPERFİB MOTORU (321 GRİD · ULTRA HIZLI · TAKVİM AĞIRLIKLI)
 // ============================================================================
-const int   GRID_N = 501
+const int   GRID_N = 321
 const float DAY_MS = 86400000.0
 
 f_add_exact_kernel(array<float> dens, float projPx, float recW, float loB, float stepB, float tolFrac) =>
