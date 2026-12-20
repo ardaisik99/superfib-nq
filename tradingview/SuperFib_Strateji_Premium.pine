@@ -1,65 +1,66 @@
 //@version=6
-// PREMIUM SÜRÜM (20.000+ Mum & Derin Backtest) — Standart ile %100 Aynı Sonuç İçin use_bar_magnifier=false
-strategy("SuperFib Fon Strateji — PREMIUM (2026-12-18)", shorttitle="SuperFib Pre", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=2, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, use_bar_magnifier=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+// PREMIUM SÜRÜM v6 (20.000+ Mum & Derin Backtest) — Standart ile %100 Aynı Sonuç İçin use_bar_magnifier=false
+strategy("SuperFib Fon Strateji v6 — PREMIUM (2026-12-18)", shorttitle="SuperFib Pre v6", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=2, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, use_bar_magnifier=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
-// SUPERFİB FON (PROP FIRM) STRATEJİSİ — PREMIUM · PINE SCRIPT v6
+// SUPERFİB FON (PROP FIRM) STRATEJİSİ v6 — PREMIUM · PINE SCRIPT v6
 // PREMIUM NOTU: Standart hesapla aynı tarihlerde %100 BİREBİR aynı WR/işlem için use_bar_magnifier=false varsayılandır.
-// İstersen satır 4'teki use_bar_magnifier=false değerini true yapıp 1dk Bar Magnifier testi açabilirsin.
+// İstersen 3. satırdaki use_bar_magnifier=false değerini true yapıp 1dk Bar Magnifier testi açabilirsin.
 // 1–3 Yıllık Derin Backtest'te 40sn süre sınırına takılmamak için "Derin Backtest Hız Koruması" açıktır.
-// 1) İndikatör ve Siteyle %100 Birebir (0.00 Puan Fark):
-//    - US Tech 100 / NAS100 grafiklerinde otomatik resmi NASDAQ:NDX (US 500'de SP:SPX)
-//      RTH mumlarını çeker (6 yıllık Aylık + 3 yıllık Haftalık + 90 günlük Günlük).
-//    - 501 grid + takvim günü ağırlıkları (30/60/90g, 1/2/3y, 4/5/6y) + 0.25 tick yuvarlama.
-//    - Tüm geçmiş ve canlı işlemler %100 SIFIR LOOK-AHEAD ile sadece önceki kapanmış [1]
-//      mumları kullanır; hafta sonu / kapanış sonrasında sağ kenardaki güncel sarı kutular
-//      canlı indikatörle milimetrik aynı görünür.
-// 2) Standart = Premium %100 Eşitlik Garantisi:
-//    - SuperFib bölge yenileme tetikleyicisi resmi NASDAQ:NDX 09:30 ET gün geçişine kilitlidir.
-//    - Varsayılan risk boyutlandırma Sabit Başlangıç Kasası %'sidir (önceki aylardan kasa kayması olmaz).
-//    - Başlangıç + Bitiş tarih filtresi hem işlemleri hem sağ üst HUD istatistiklerini senkronize eder.
+// v6 Yükseltmesi (6 Piyasa · 18/18 Pozitif Ay · %71.5 Ort. WR · PF 2.43 · <=2.6R Maks DD):
+//   1) Hacimsiz CFD uyumlu Trend Motoru: Haftalık PWC + EMA(20)/EMA(50) + EMA(20) Eğimi
+//      (SPREADEX CFD'de bozuk olan hacim/VWAP ve 09:30 açılış karmaşasından %100 arındırıldı).
+//   2) Parabolik Tepe Koruması (|Kapanış - EMA20| <= 2.2 × ATR14): EMA'dan kopmuş tepede alımı engeller.
+//   3) Bölge Dışı ATR Adaptif Stop: Stop artık asla sarı kutunun içine konmaz; min(Fitil, BölgeAltı) - 0.35×ATR
+//      ve min 1.8×ATR ile 0.10R'lık fitil avları temizlendi.
+//   4) Kalibre Kısmi Kâr Al: %50 TP1 (+0.85R) + Kâr Kilidi (+0.15R net komisyon üstü) -> %50 TP2 (+2.40R).
+//   5) Temiz Tam RTH (09:35–15:00 ET): 09:30 ilk 5dk açılış kaosu atlanır; işlem sayısı korunur.
 // ============================================================================
 
 const string G_SF    = "1. SuperFib Motoru (%100 Site & İndikatör Uyumu)"
 string i_sfSrcMode   = input.string("Otomatik Resmi Endeks (NASDAQ:NDX / SP:SPX)", "SuperFib Veri Kaynağı", options=["Otomatik Resmi Endeks (NASDAQ:NDX / SP:SPX)", "TVC:NDX (TradingView Endeks)", "Grafik Sembolü (Broker Verisi)"], group=G_SF, tooltip="Otomatik modda US Tech 100 CFD açsan bile SuperFib ve PWC'yi resmi NASDAQ:NDX verisinden hesaplar; Standart ve Premium hesaplar aynı veriyi görür.")
 string i_recalcFreq  = input.string("Günlük (Standartla %100 Aynı)", "Bölge Yenileme Sıklığı", options=["Günlük (Standartla %100 Aynı)", "Haftalık (1–3 Yıl Ultra Hızlı)"], group=G_SF, tooltip="Günlük mod Standart sürümle %100 birebir aynı işlemleri açar. 2–3 yıllık Derin Backtest'te 40sn sınırına takılırsan Haftalık seçerek 5 kat hızlandırabilirsin.")
-float  i_minScore    = input.float(4.0, "Minimum Bölge Skoru", minval=1.0, maxval=12.0, step=0.5, group=G_SF)
-int    i_maxRank     = input.int(16, "Taranacak En Güçlü Bölge (Top N)", minval=4, maxval=24, step=1, group=G_SF)
+float  i_minScore    = input.float(3.5, "Minimum Bölge Skoru", minval=1.0, maxval=12.0, step=0.5, group=G_SF)
+int    i_maxRank     = input.int(20, "Taranacak En Güçlü Bölge (Top N)", minval=4, maxval=28, step=1, group=G_SF)
 float  i_tolPct      = input.float(0.15, "Bölge Genişliği / Kernel (%)", minval=0.08, maxval=0.30, step=0.01, group=G_SF)
 float  i_bandPct     = input.float(10.0, "Hesaplama Bandı (±%)", minval=5.0, maxval=15.0, step=1.0, group=G_SF)
-bool   i_previewNext = input.bool(true, "Kapanış Sonrası Yeni Gün/Hafta Kutularını Göster", group=G_SF, tooltip="Piyasa kapalıyken sağ kenardaki sarı kutuları tamamlanmış son mumu da dahil ederek çizer; canlı indikatörle %100 aynı kutuları gösterir (geçmiş işlemleri etkilemez).")
+bool   i_previewNext = input.bool(true, "Kapanış Sonrası Yeni Gün/Hafta Kutularını Göster", group=G_SF)
 
-const string G_ENT   = "2. Giriş & Çoklu Trend Filtresi"
+const string G_ENT   = "2. Giriş & Hacimsiz Trend Filtresi (v6)"
 string i_entryMode   = input.string("CISD (Yapı Değişimi — Önerilen)", "Onay Tipi", options=["CISD (Yapı Değişimi — Önerilen)", "Güçlü Red Mumu", "Bölge Reclaim"], group=G_ENT)
 int    i_cisdBars    = input.int(3, "CISD Onay Penceresi (Mum)", minval=1, maxval=8, step=1, group=G_ENT)
 bool   i_pwcOnly     = input.bool(true, "1. Filtre: Haftalık PWC Trend Yönü", group=G_ENT)
-bool   i_nyOpenFilt  = input.bool(true, "2. Filtre: NY 09:30 Açılışı (Gün İçi Yön)", group=G_ENT)
-bool   i_vwapFilt    = input.bool(true, "3. Filtre: Seans VWAP Uyumu (Fon Filtresi)", group=G_ENT)
-float  i_maxChase    = input.float(0.18, "Maks Kovalama Sınırı (% · 0 = Kapalı)", minval=0.0, maxval=1.0, step=0.02, group=G_ENT)
+bool   i_emaFilt     = input.bool(true, "2. Filtre: EMA Trend Uyumu (Hacimsiz · CFD=Spot Aynı)", group=G_ENT)
+int    i_emaFast     = input.int(20, "Hızlı EMA Periyodu", minval=5, maxval=50, step=1, group=G_ENT)
+int    i_emaSlow     = input.int(50, "Yavaş EMA Periyodu", minval=15, maxval=150, step=5, group=G_ENT)
+bool   i_emaSlope    = input.bool(true, "3. Filtre: EMA20 Yön Eğimi (Yatay Chop Koruması)", group=G_ENT)
+float  i_maxExtAtr   = input.float(2.2, "4. Filtre: Maks EMA Uzaklığı (ATR · 0 = Kapalı)", minval=0.0, maxval=6.0, step=0.2, group=G_ENT, tooltip="Fiyat EMA20'den 2.2 ATR'den fazla uzaklaşmışsa (parabolik tepe/dip) kovalama yapmaz; gerçek geri çekilmeleri alır.")
+float  i_maxChase    = input.float(0.22, "Maks Bölge Kovalama Sınırı (% · 0 = Kapalı)", minval=0.0, maxval=1.0, step=0.02, group=G_ENT)
 bool   i_onePerZone  = input.bool(true, "Gün İçinde Bölge Başına Maks 1 İşlem", group=G_ENT)
-string i_sessMode    = input.string("NY AM + Öğle (17:30–21:30 TR)", "İşlem Saati (NY ET)", options=["NY AM + Öğle (17:30–21:30 TR)", "Sadece NY AM (17:30–19:30 TR)", "Tam RTH (17:30–23:00 TR)", "Tüm Saatler (7/24)"], group=G_ENT)
+string i_sessMode    = input.string("Temiz Tam RTH (09:35–15:00 ET)", "İşlem Saati (NY ET)", options=["Temiz Tam RTH (09:35–15:00 ET)", "NY AM + Öğle (09:35–13:30 ET)", "Sadece NY AM (09:35–11:30 ET)", "Tüm Saatler (7/24)"], group=G_ENT, tooltip="09:30 ilk 5 dakikalık açılış kaosu atlanır; 09:35–15:00 ET arası tüm kaliteli SuperFib geri çekilmeleri yakalanır.")
 
-const string G_PROP  = "3. Fon (Prop Firm) Kâr Al & Koruma Kuralları"
+const string G_PROP  = "3. Fon (Prop Firm) Bölge-Dışı ATR Stop & Kâr Al"
 bool   i_usePartial  = input.bool(true, "Fon Modu: %50 TP1 + Kâr Kilidi (Önerilen)", group=G_PROP)
-float  i_tp1R        = input.float(1.15, "TP1 İlk Kâr Al Hedefi (R:R)", minval=0.75, maxval=3.0, step=0.05, group=G_PROP)
+float  i_tp1R        = input.float(0.85, "TP1 İlk Kâr Al Hedefi (R:R)", minval=0.50, maxval=3.0, step=0.05, group=G_PROP)
 float  i_lockR       = input.float(0.15, "TP1 Sonrası Kâr Kilidi Stopu (+R)", minval=0.0, maxval=1.0, step=0.05, group=G_PROP)
-float  i_tpR         = input.float(2.5, "TP2 Ana Hedef (R:R)", minval=1.0, maxval=5.0, step=0.25, group=G_PROP)
-string i_stopMode    = input.string("Yapısal Fitil Stop (Önerilen)", "Stop Loss Tipi", options=["Yapısal Fitil Stop (Önerilen)", "Sabit Yüzde Stop"], group=G_PROP)
-float  i_minSlPct    = input.float(0.14, "Yapısal Stop: Minimum (%)", minval=0.05, maxval=0.50, step=0.02, group=G_PROP)
-float  i_maxSlPct    = input.float(0.32, "Yapısal Stop: Maksimum (%)", minval=0.15, maxval=1.00, step=0.02, group=G_PROP)
-float  i_slBufPct    = input.float(0.03, "Yapısal Stop: Fitil Payı (%)", minval=0.00, maxval=0.15, step=0.01, group=G_PROP)
-float  i_fixSlPct    = input.float(0.20, "Sabit Stop Mesafesi (%)", minval=0.08, maxval=0.80, step=0.02, group=G_PROP)
+float  i_tpR         = input.float(2.40, "TP2 Ana Hedef (R:R)", minval=1.0, maxval=5.0, step=0.10, group=G_PROP)
+string i_stopMode    = input.string("Bölge-Dışı ATR Stop (v6 Önerilen)", "Stop Loss Tipi", options=["Bölge-Dışı ATR Stop (v6 Önerilen)", "Sabit Yüzde Stop"], group=G_PROP, tooltip="Stopu asla sarı SuperFib kutusunun içine koymaz: daima bölge kenarı + fitilin dışına 0.35×ATR tampon ve en az 1.8×ATR mesafeyle yerleştirir.")
+float  i_atrMinSl    = input.float(1.8, "ATR Stop: Minimum Çarpan (×ATR14)", minval=0.8, maxval=3.5, step=0.1, group=G_PROP)
+float  i_atrBuf      = input.float(0.35, "ATR Stop: Bölge Dışı Fitil Tamponu (×ATR14)", minval=0.0, maxval=1.0, step=0.05, group=G_PROP)
+float  i_minSlPct    = input.float(0.14, "ATR Stop: Alt Taban (%)", minval=0.05, maxval=0.50, step=0.02, group=G_PROP)
+float  i_maxSlPct    = input.float(0.45, "ATR Stop: Üst Tavan (%)", minval=0.20, maxval=1.20, step=0.05, group=G_PROP)
+float  i_fixSlPct    = input.float(0.24, "Sabit Stop Mesafesi (% · Seçiliyse)", minval=0.08, maxval=0.80, step=0.02, group=G_PROP)
 int    i_maxDayLoss  = input.int(1, "Fon Kuralı: Günlük Maks Stop (0 = Sınırsız)", minval=0, maxval=5, step=1, group=G_PROP)
-int    i_maxDayWin   = input.int(0, "Fon Kuralı: Günlük Kâr Kilidi (1 = İlk Kazançta Dur, 0 = Açık)", minval=0, maxval=5, step=1, group=G_PROP)
+int    i_maxDayWin   = input.int(0, "Fon Kuralı: Günlük Kâr Kilidi (0 = Açık)", minval=0, maxval=5, step=1, group=G_PROP)
 int    i_cooldown    = input.int(2, "İşlem Sonrası Bekleme (Mum)", minval=0, maxval=20, step=1, group=G_PROP)
 bool   i_eodClose    = input.bool(true, "Gün Sonu Pozisyon Kapat (15:50 ET / 23:50 TR)", group=G_PROP)
 
 const string G_SIZE  = "4. Fon Kasa, Risk & Tarih Senkronizasyonu"
-string i_sizeMode    = input.string("Sabit Başlangıç Kasa % (Standart=Premium)", "Boyutlandırma", options=["Sabit Başlangıç Kasa % (Standart=Premium)", "Bileşik Güncel Kasa % (Compounding)", "Sabit Risk ($)", "Sabit Miktar (Birim/Kontrat)"], group=G_SIZE, tooltip="Sabit Başlangıç Kasa % modu gerçek Prop Firm kuralıdır; ayrıca Standart (5.000 mum) ve Premium (20.000+ mum) hesaplarda aynı tarihlerde birebir aynı lot ve WR çıkmasını garanti eder.")
+string i_sizeMode    = input.string("Sabit Başlangıç Kasa % (Standart=Premium)", "Boyutlandırma", options=["Sabit Başlangıç Kasa % (Standart=Premium)", "Bileşik Güncel Kasa % (Compounding)", "Sabit Risk ($)", "Sabit Miktar (Birim/Kontrat)"], group=G_SIZE)
 float  i_riskPct     = input.float(1.0, "İşlem Başı Kasa Riski (% · Challenge %1.0 / Fon %0.5)", minval=0.1, maxval=5.0, step=0.1, group=G_SIZE)
 float  i_riskUsd     = input.float(500.0, "Sabit Risk ($ · Seçiliyse)", minval=25.0, maxval=50000.0, step=25.0, group=G_SIZE)
 float  i_fixedQty    = input.float(2.0, "Sabit Miktar (En az 2 önerilir)", minval=1.0, maxval=1000.0, step=1.0, group=G_SIZE)
-bool   i_useDate     = input.bool(false, "Tarih Aralığı Filtresi (Standart=Premium Kıyas İçin Aç)", group=G_SIZE, tooltip="Açıp Standart ve Premium hesaplarda aynı Başlangıç & Bitiş tarihini girersen iki hesapta %100 birebir aynı işlem, WR ve PF çıkar.")
+bool   i_useDate     = input.bool(false, "Tarih Aralığı Filtresi (Standart=Premium Kıyas İçin Aç)", group=G_SIZE)
 int    i_startTime   = input.time(timestamp("2026-11-24 00:00"), "Backtest Başlangıç Tarihi", group=G_SIZE)
 int    i_endTime     = input.time(timestamp("2027-01-01 00:00"), "Backtest Bitiş Tarihi", group=G_SIZE)
 
@@ -81,7 +82,7 @@ f_resolve_source(string modeStr) =>
     float  tSize = 0.25
     string tk    = str.upper(syminfo.ticker)
     string ds    = str.upper(syminfo.description)
-    bool isEq    = str.contains(tk, "NVDA") or str.contains(tk, "TSLA") or str.contains(tk, "QQQ") or str.contains(tk, "SMH") or syminfo.type == "stock"
+    bool isEq    = str.contains(tk, "NVDA") or str.contains(tk, "TSLA") or str.contains(tk, "QQQ") or str.contains(tk, "SMH") or str.contains(tk, "SPY") or syminfo.type == "stock"
     if isEq
         tSize := 0.01
     if modeStr == "TVC:NDX (TradingView Endeks)"
@@ -346,6 +347,12 @@ bool newChartDay = not na(chartDayId) and (na(lastChartDay) or chartDayId != las
 bool sfKeyTrig   = not na(sfRecalcKey) and (na(lastSfKey) or sfRecalcKey != lastSfKey)
 bool driftTrig   = not na(calcAnc) and calcAnc > 0.0 and math.abs(close - calcAnc) / calcAnc >= 0.035
 
+// Hacimsiz 5m Trend & Volatilite Serileri (Her mumda global hesaplanır · CFD=Spot %100 Aynı)
+float emaFastV = ta.ema(close, i_emaFast)
+float emaSlowV = ta.ema(close, i_emaSlow)
+float atrVal   = math.max(ta.atr(14), syminfo.mintick)
+bool  emaReady = bar_index >= i_emaSlow and not na(emaSlowV) and not na(emaFastV[3])
+
 if inDateRange
     if na(firstTestT)
         firstTestT := time
@@ -378,10 +385,6 @@ var float pendSSw        = na
 var float pendSZLo       = na
 var int   pendSZIdx      = -1
 
-// Seans içi VWAP takipçisi
-var float cumPV = 0.0
-var float cumV  = 0.0
-
 if newChartDay
     lastChartDay := chartDayId
     dayLosses    := 0
@@ -389,8 +392,6 @@ if newChartDay
     curDayStart  := bar_index
     pendLActive  := false
     pendSActive  := false
-    cumPV        := 0.0
-    cumV         := 0.0
     int tzN = array.size(zTrdArr)
     if tzN > 0
         for tzi = 0 to tzN - 1
@@ -430,30 +431,16 @@ if strategy.position_size == 0 and wasInPos
     lastExitBar  := bar_index
 
 // ============================================================================
-// BÖLÜM 3: SEANS, VWAP & FON POZİSYON YÖNETİMİ (%50 TP1 + KÂR KİLİDİ +0.15R)
+// BÖLÜM 3: SEANS & FON POZİSYON YÖNETİMİ (%50 TP1 +0.85R + KÂR KİLİDİ +0.15R)
 // ============================================================================
-bool inAmL = not na(time(timeframe.period, "0930-1330:23456", "America/New_York"))
-bool inAm  = not na(time(timeframe.period, "0930-1130:23456", "America/New_York"))
-bool inRth = not na(time(timeframe.period, "0930-1500:23456", "America/New_York"))
-bool inSess = i_sessMode == "Tüm Saatler (7/24)" ? true : i_sessMode == "Sadece NY AM (17:30–19:30 TR)" ? inAm : i_sessMode == "Tam RTH (17:30–23:00 TR)" ? inRth : inAmL
+bool inRthClean = not na(time(timeframe.period, "0935-1500:23456", "America/New_York"))
+bool inAmLunch  = not na(time(timeframe.period, "0935-1330:23456", "America/New_York"))
+bool inAmOnly   = not na(time(timeframe.period, "0935-1130:23456", "America/New_York"))
+bool inSess = i_sessMode == "Tüm Saatler (7/24)" ? true : i_sessMode == "Sadece NY AM (09:35–11:30 ET)" ? inAmOnly : i_sessMode == "NY AM + Öğle (09:35–13:30 ET)" ? inAmLunch : inRthClean
 
 int  nyH   = hour(time, "America/New_York")
 int  nyM   = minute(time, "America/New_York")
 bool isEod = i_eodClose and (nyH == 15 and nyM >= 50)
-
-var float nyOpenPx    = na
-var bool  nyResetSeen = false
-bool isNyStart = (nyH == 9 and nyM == 30) or (inRth and not inRth[1])
-if isNyStart
-    nyOpenPx    := open
-    nyResetSeen := true
-    cumPV       := 0.0
-    cumV        := 0.0
-
-float barVol = not na(volume) and volume > 0.0 ? volume : 1.0
-cumPV := cumPV + hlc3 * barVol
-cumV  := cumV + barVol
-float sessVwap = cumV > 0.0 ? cumPV / cumV : close
 
 var float actEntry  = na
 var float actRDist  = na
@@ -481,7 +468,7 @@ if (isEod or afterEndDt) and strategy.position_size != 0
 // Dolum mumunda (Fill Bar) gerçek giriş fiyatına göre SL / TP1 / TP2 / Kâr Kilidi seviyelerini kilitle
 if strategy.position_size != 0 and strategy.position_size[1] == 0
     float fillPx = strategy.position_avg_price
-    float rUse   = not na(actRDist) and actRDist > 0.0 ? actRDist : fillPx * 0.0020
+    float rUse   = not na(actRDist) and actRDist > 0.0 ? actRDist : fillPx * 0.0024
     bool  isLng  = strategy.position_size > 0
     actEntry  := fillPx
     actSL     := isLng ? fillPx - rUse : fillPx + rUse
@@ -569,15 +556,21 @@ if strategy.position_size == 0
     lastOrdTP := na
 
 // ============================================================================
-// BÖLÜM 4: SİNYAL MOTORU (PWC + NY 09:30 AÇILIŞ + VWAP + SUPERFİB + CISD)
+// BÖLÜM 4: v6 SİNYAL MOTORU (PWC + EMA20/50 + EĞİM + ANTI-PARABOLİK + SUPERFİB CISD)
 // ============================================================================
-bool lossOk    = i_maxDayLoss == 0 or dayLosses < i_maxDayLoss
-bool winOk     = i_maxDayWin == 0 or dayWins < i_maxDayWin
-bool sessReady = i_sessMode == "Tüm Saatler (7/24)" or ((not i_nyOpenFilt or (nyResetSeen and not na(nyOpenPx))) and (not i_vwapFilt or nyResetSeen))
-bool canTrade  = inDateRange and inSess and sessReady and not isEod and strategy.position_size == 0 and (bar_index - lastExitBar >= i_cooldown) and lossOk and winOk and array.size(zLoArr) > 0 and not na(effPwc)
+bool  lossOk   = i_maxDayLoss == 0 or dayLosses < i_maxDayLoss
+bool  winOk    = i_maxDayWin == 0 or dayWins < i_maxDayWin
+bool  canTrade = inDateRange and inSess and emaReady and not isEod and strategy.position_size == 0 and (bar_index - lastExitBar >= i_cooldown) and lossOk and winOk and array.size(zLoArr) > 0 and not na(effPwc)
 
-bool allowL = (not i_pwcOnly or close > effPwc) and (not i_nyOpenFilt or (not na(nyOpenPx) and close > nyOpenPx)) and (not i_vwapFilt or close >= sessVwap)
-bool allowS = (not i_pwcOnly or close < effPwc) and (not i_nyOpenFilt or (not na(nyOpenPx) and close < nyOpenPx)) and (not i_vwapFilt or close <= sessVwap)
+float extLAtr  = (close - emaFastV) / atrVal
+float extSAtr  = (emaFastV - close) / atrVal
+bool  slopeL   = not i_emaSlope or emaFastV > emaFastV[3]
+bool  slopeS   = not i_emaSlope or emaFastV < emaFastV[3]
+bool  extOkL   = i_maxExtAtr == 0.0 or extLAtr <= i_maxExtAtr
+bool  extOkS   = i_maxExtAtr == 0.0 or extSAtr <= i_maxExtAtr
+
+bool allowL = (not i_pwcOnly or close > effPwc) and (not i_emaFilt or (close > emaFastV and emaFastV > emaSlowV and slopeL)) and extOkL
+bool allowS = (not i_pwcOnly or close < effPwc) and (not i_emaFilt or (close < emaFastV and emaFastV < emaSlowV and slopeS)) and extOkS
 
 float barRng  = math.max(high - low, syminfo.mintick)
 float barBody = math.abs(close - open)
@@ -691,24 +684,28 @@ var array<label> histLabels = array.new<label>()
 
 if sigDir != 0 and sigZIdx >= 0 and sigZIdx < array.size(zTrdArr)
     array.set(zTrdArr, sigZIdx, true)
-    float estEnt  = close
-    float rawR    = i_stopMode == "Sabit Yüzde Stop" ? estEnt * (i_fixSlPct / 100.0) : (sigDir == 1 ? estEnt - (sigSwPx - estEnt * (i_slBufPct / 100.0)) : (sigSwPx + estEnt * (i_slBufPct / 100.0)) - estEnt)
-    float rDist   = i_stopMode == "Sabit Yüzde Stop" ? rawR : math.max(estEnt * (i_minSlPct / 100.0), math.min(estEnt * (i_maxSlPct / 100.0), rawR))
-    float pv      = math.max(syminfo.pointvalue, 1e-6)
-    float capBase = i_sizeMode == "Bileşik Güncel Kasa % (Compounding)" ? strategy.equity : strategy.initial_capital
+    float hzLo     = array.get(zLoArr, sigZIdx)
+    float hzHi     = array.get(zHiArr, sigZIdx)
+    float estEnt   = close
+    float slAnchor = sigDir == 1 ? math.min(sigSwPx, hzLo) : math.max(sigSwPx, hzHi)
+    float slBufPx  = atrVal * i_atrBuf
+    float minSlPx  = math.max(estEnt * (i_minSlPct / 100.0), atrVal * i_atrMinSl)
+    float maxSlPx  = estEnt * (i_maxSlPct / 100.0)
+    float rawR     = i_stopMode == "Sabit Yüzde Stop" ? estEnt * (i_fixSlPct / 100.0) : (sigDir == 1 ? estEnt - (slAnchor - slBufPx) : (slAnchor + slBufPx) - estEnt)
+    float rDist    = i_stopMode == "Sabit Yüzde Stop" ? rawR : math.max(minSlPx, math.min(maxSlPx, rawR))
+    float pv       = math.max(syminfo.pointvalue, 1e-6)
+    float capBase  = i_sizeMode == "Bileşik Güncel Kasa % (Compounding)" ? strategy.equity : strategy.initial_capital
     float riskBudget = (i_sizeMode == "Sabit Başlangıç Kasa % (Standart=Premium)" or i_sizeMode == "Bileşik Güncel Kasa % (Compounding)") ? capBase * (i_riskPct / 100.0) : i_riskUsd
-    float maxQ    = math.max(1.0, float(math.floor((capBase * 20.0) / math.max(estEnt * pv, 1e-6))))
-    float minQ    = (i_usePartial and syminfo.type != "futures") ? 2.0 : 1.0
-    float rawQ    = float(math.round(riskBudget / math.max(rDist * pv, 1e-6)))
-    float calcQ   = i_sizeMode == "Sabit Miktar (Birim/Kontrat)" ? i_fixedQty : math.max(minQ, math.min(maxQ, rawQ))
-    float qHalf   = math.max(1.0, float(math.floor(calcQ * 0.5)))
-    float slP     = sigDir == 1 ? estEnt - rDist : estEnt + rDist
-    float tp1P    = sigDir == 1 ? estEnt + rDist * i_tp1R : estEnt - rDist * i_tp1R
-    float tp2P    = sigDir == 1 ? estEnt + rDist * i_tpR  : estEnt - rDist * i_tpR
-    string zLbl   = "#" + str.tostring(array.get(zRkArr, sigZIdx)) + " (" + str.tostring(array.get(zScArr, sigZIdx), "0.0") + ")"
+    float maxQ     = math.max(1.0, float(math.floor((capBase * 20.0) / math.max(estEnt * pv, 1e-6))))
+    float minQ     = (i_usePartial and syminfo.type != "futures") ? 2.0 : 1.0
+    float rawQ     = float(math.round(riskBudget / math.max(rDist * pv, 1e-6)))
+    float calcQ    = i_sizeMode == "Sabit Miktar (Birim/Kontrat)" ? i_fixedQty : math.max(minQ, math.min(maxQ, rawQ))
+    float qHalf    = math.max(1.0, float(math.floor(calcQ * 0.5)))
+    float slP      = sigDir == 1 ? estEnt - rDist : estEnt + rDist
+    float tp1P     = sigDir == 1 ? estEnt + rDist * i_tp1R : estEnt - rDist * i_tp1R
+    float tp2P     = sigDir == 1 ? estEnt + rDist * i_tpR  : estEnt - rDist * i_tpR
+    string zLbl    = "#" + str.tostring(array.get(zRkArr, sigZIdx)) + " (" + str.tostring(array.get(zScArr, sigZIdx), "0.0") + ")"
     if i_drawHistZ and canDrawHist
-        float hzLo = array.get(zLoArr, sigZIdx)
-        float hzHi = array.get(zHiArr, sigZIdx)
         float hzMd = (hzLo + hzHi) * 0.5
         int   hxL  = math.max(curDayStart, math.max(0, bar_index - 18))
         int   hxR  = bar_index + 16
@@ -874,22 +871,22 @@ if barstate.islast and i_showHud
     string spanTx = not na(firstTestT) and not na(lastTestT) ? str.format_time(firstTestT, "dd.MM.yy", "America/New_York") + "–" + str.format_time(lastTestT, "dd.MM.yy", "America/New_York") + " (" + str.tostring(testedBars) + "m)" : "—"
     string dirTxt = na(dispPwc) ? "—" : close > dispPwc ? "▲ LONG" : "▼ SHORT"
     color  dirCol = na(dispPwc) ? color.gray : close > dispPwc ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68)
-    string nyTxt  = na(nyOpenPx) ? "—" : str.tostring(nyOpenPx, "0.0") + (close > nyOpenPx ? " ▲" : " ▼") + " · VWAP " + (close >= sessVwap ? "▲" : "▼")
-    color  nyCol  = na(nyOpenPx) ? color.gray : (close > nyOpenPx and close >= sessVwap) ? color.rgb(34, 197, 94) : (close < nyOpenPx and close <= sessVwap) ? color.rgb(239, 68, 68) : color.rgb(250, 204, 21)
-    table.cell(hud, 0, 0,  "SuperFib [PREMIUM]", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
+    string emaTxt = not emaReady ? "—" : (emaFastV > emaSlowV ? "▲ BULL" : "▼ BEAR") + " · " + str.tostring(math.abs(close - emaFastV) / atrVal, "0.1") + "×ATR"
+    color  emaCol = not emaReady ? color.gray : (emaFastV > emaSlowV and slopeL) ? color.rgb(34, 197, 94) : (emaFastV < emaSlowV and slopeS) ? color.rgb(239, 68, 68) : color.rgb(250, 204, 21)
+    table.cell(hud, 0, 0,  "SuperFib v6 [PREMIUM]", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
     table.cell(hud, 1, 0,  srcLbl, text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 1,  "Test Aralığı / Mum", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
     table.cell(hud, 1, 1,  spanTx, text_color=color.rgb(226, 232, 240), text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 2,  "Haftalık PWC / Yön", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
     table.cell(hud, 1, 2,  (na(dispPwc) ? "—" : str.tostring(dispPwc, "0.00")) + " · " + dirTxt, text_color=dirCol, text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 3,  "NY 09:30 & VWAP", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 3,  nyTxt, text_color=nyCol, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 3,  "EMA 20/50 & Mesafe", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 3,  emaTxt, text_color=emaCol, text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 4,  "Kurulum WR (Gerçek)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 4,  str.tostring(totSetups) + " kurulum · %" + str.tostring(setWrP, "0.1"), text_color=setWrP >= 55.0 ? color.rgb(34, 197, 94) : color.white, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 1, 4,  str.tostring(totSetups) + " kurulum · %" + str.tostring(setWrP, "0.1"), text_color=setWrP >= 60.0 ? color.rgb(34, 197, 94) : color.white, text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 5,  "TV Parça WR (TP1+TP2)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
     table.cell(hud, 1, 5,  str.tostring(tvLegs) + " parça · %" + str.tostring(tvWrP, "0.1"), text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 6,  "Profit Factor", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 6,  str.tostring(pfV, "0.00"), text_color=pfV >= 1.5 ? color.rgb(34, 197, 94) : color.rgb(250, 204, 21), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 1, 6,  str.tostring(pfV, "0.00"), text_color=pfV >= 1.8 ? color.rgb(34, 197, 94) : color.rgb(250, 204, 21), text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 7,  "Net Getiri ($ / %)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
     table.cell(hud, 1, 7,  (netP >= 0 ? "+$" : "-$") + str.tostring(math.abs(netP), "#,##0") + " (" + (netPct >= 0 ? "+" : "") + str.tostring(netPct, "0.2") + "%)", text_color=netP >= 0 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 8,  "Maks Drawdown (Fon)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)

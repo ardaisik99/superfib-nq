@@ -74,7 +74,7 @@ string activeSym   = f_detect_symbol(i_symMode)
 string activeShort = activeSym == "^NDX" ? "NDX" : activeSym == "NQ=F" ? "NQ" : activeSym == "ES=F" ? "ES" : activeSym == "^GSPC" ? "SPX" : activeSym
 
 float autoPwc = activeSym == "^NDX" ? 27826.76 : activeSym == "NQ=F" ? 28118.25 : activeSym == "ES=F" ? 7372.00 : activeSym == "^GSPC" ? 7301.33 : activeSym == "NVDA" ? 141.22 : activeSym == "TSLA" ? 393.33 : activeSym == "QQQ" ? 677.90 : activeSym == "SMH" ? 470.61 : 0.0
-float autoEm  = activeSym == "^NDX" ? 470.27  : activeSym == "NQ=F" ? 475.20  : activeSym == "ES=F" ? 86.25  : activeSym == "^GSPC" ? 85.77  : activeSym == "NVDA" ? 6.36  : activeSym == "TSLA" ? 13.48  : activeSym == "QQQ" ? 11.12  : activeSym == "SMH" ? 16.77  : 0.0
+float autoEm  = activeSym == "^NDX" ? 469.63  : activeSym == "NQ=F" ? 475.20  : activeSym == "ES=F" ? 86.25  : activeSym == "^GSPC" ? 85.77  : activeSym == "NVDA" ? 6.36  : activeSym == "TSLA" ? 13.48  : activeSym == "QQQ" ? 11.12  : activeSym == "SMH" ? 16.77  : 0.0
 
 float effPwc = i_pwcVal > 0.0 ? i_pwcVal : autoPwc
 float effEm  = i_emPts  > 0.0 ? i_emPts  : autoEm
