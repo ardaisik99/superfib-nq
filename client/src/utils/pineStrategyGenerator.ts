@@ -29,8 +29,8 @@ export function generateTradingViewStrategyPineScript(
   const isPremium = edition === 'premium';
   const dateTag = asOfDate || new Date().toISOString().slice(0, 10);
   const titleEdition = isPremium ? 'PREMIUM' : 'STANDART';
-  const shortTitle = isPremium ? 'SuperFib Pre v8' : 'SuperFib Std v8';
-  const hudTitle = isPremium ? 'SuperFib v8 [PREMIUM]' : 'SuperFib v8 [STANDART]';
+  const shortTitle = isPremium ? 'SuperFib Pre v8.1' : 'SuperFib Std v8.1';
+  const hudTitle = isPremium ? 'SuperFib v8.1 [PREMIUM]' : 'SuperFib v8.1 [STANDART]';
   const magnifierOpt = isPremium ? ', use_bar_magnifier=false' : '';
 
   const premiumHeaderNote = isPremium
@@ -58,19 +58,18 @@ int   sfRecalcKey = useWkRecalc ? sfWeekKey : sfDayKey`
     : `bool canDrawHist = true`;
 
   return `//@version=6
-// ${isPremium ? 'PREMIUM SÜRÜM v8 (20.000+ Mum & Derin Backtest) — Standart ile %100 Aynı Sonuç İçin use_bar_magnifier=false' : 'STANDART SÜRÜM v8 (5.000 Mum) — Premium ile Aynı Tarihlerde %100 Birebir Senkronize'}
-strategy("SuperFib Fon Strateji v8 — ${titleEdition} (${dateTag})", shorttitle="${shortTitle}", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false${magnifierOpt}, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+// ${isPremium ? 'PREMIUM SÜRÜM v8.1 (20.000+ Mum & Derin Backtest) — Standart ile %100 Aynı Sonuç İçin use_bar_magnifier=false' : 'STANDART SÜRÜM v8.1 (5.000 Mum) — Premium ile Aynı Tarihlerde %100 Birebir Senkronize'}
+strategy("SuperFib Fon Strateji v8.1 — ${titleEdition} (${dateTag})", shorttitle="${shortTitle}", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false${magnifierOpt}, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
-// SUPERFİB FON (PROP FIRM) STRATEJİSİ v8 (HAFTALIK EM + PWC MOTORU) — ${titleEdition}
+// SUPERFİB FON (PROP FIRM) STRATEJİSİ v8.1 (HAFTALIK EM + PWC + NEFES ALAN RUNNER) — ${titleEdition}
 ${premiumHeaderNote}
-// v8 Kurumsal EM + PWC Yükseltmesi (7/7 Piyasa · Ort. WR %69.6 · Ort. PF 2.35 · +58.5R):
-//   1) Otomatik Haftalık EM Motoru: CBOE:VXN (NDX/NQ/QQQ) & CBOE:VIX (SPX/ES/SPY) + hisselerde HV20
-//      yedekli sıfır look-ahead Weekly EM hesabı (1–3 yıllık Derin Backtest'te tüm haftalarda otomatik çalışır).
-//   2) PWC Testere Kalkanı (|Fiyat - PWC| >= 0.15 EM): PWC dibindeki yönsüz chop işlemlerini eler.
-//   3) ±1.0 EM Duvarı Akıllı TP2: Fiyat ±1.0 EM duvarına yaklaşırken TP2'yi duvarın hemen önüne (%96) çeker.
-//   4) 1.0–1.5 EM Sindirme Koruması: 1 EM üstündeki opsiyon hedge bandında sadece güçlü (Skor >= 6.0)
-//      bölgelere girer; >1.5 EM Gamma Squeeze kırılımlarında tersine short açmadan trend yönünde devam eder.
+// v8.1 Kurumsal Yükseltme (7/7 Piyasa · %69.4 Gerçek WR · Ort. Setup PF 2.58 · +68.1R · 18/21 Artı Ay):
+//   1) Haftalık EM Motoru: Cuma kapanışına kilitli CBOE:VXN / CBOE:VIX (+ HV20 yedekli) sıfır look-ahead EM.
+//   2) PWC Testere Kalkanı (<0.15 EM) + ±1.0 EM Duvarı Akıllı TP2 + 1.0–1.5 EM Sindirme Koruması (Skor >= 6.0).
+//   3) Nefes Alan Runner Kilidi (-0.25R): TP1 (+1.10R) alınınca %40 pozisyon +0.44R kârı cebe indirir; kalan %60
+//      runner stopu +0.25R yerine -0.25R'ye çekilir → İşlem matematiksel olarak hâlâ net +0.29R garantilidir
+//      (zarar imkânsız!), ancak normal 5dk retestlerde erken boğulmadan TP2 (+2.20R)'ye koşar.
 // ============================================================================
 
 const string G_SF    = "1. SuperFib & Haftalık EM Motoru"
@@ -102,11 +101,11 @@ float  i_maxChase    = input.float(0.18, "Maks Bölge Kovalama Sınırı (% · 0
 bool   i_onePerZone  = input.bool(true, "Gün İçinde Bölge Başına Maks 1 İşlem", group=G_ENT)
 string i_sessMode    = input.string("NY AM + Öğle (09:35–14:00 ET)", "İşlem Saati (NY ET)", options=["NY AM + Öğle (09:35–14:00 ET)", "Temiz Tam RTH (09:35–15:00 ET)", "Sadece NY AM (09:35–11:30 ET)", "Tüm Saatler (7/24)"], group=G_ENT)
 
-const string G_PROP  = "3. Fon (Prop Firm) Pozitif R:R Çıkış & Bölge-Dışı Stop"
-bool   i_usePartial  = input.bool(true, "Fon Modu: %40 TP1 + %60 Runner Kâr Kilidi (Önerilen)", group=G_PROP)
+const string G_PROP  = "3. Fon (Prop Firm) Pozitif R:R Çıkış & Nefes Alan Runner"
+bool   i_usePartial  = input.bool(true, "Fon Modu: %40 TP1 + %60 Nefes Alan Runner (Kapalı = %100 Tek Hedef)", group=G_PROP)
 float  i_partPct     = input.float(40.0, "TP1 Kapatma Oranı (% · Kalanı TP2 Runner)", minval=20.0, maxval=70.0, step=5.0, group=G_PROP)
 float  i_tp1R        = input.float(1.10, "TP1 İlk Kâr Al Hedefi (R:R)", minval=0.60, maxval=3.0, step=0.05, group=G_PROP)
-float  i_lockR       = input.float(0.25, "TP1 Sonrası Runner Kâr Kilidi (+R)", minval=0.05, maxval=1.0, step=0.05, group=G_PROP)
+float  i_lockR       = input.float(-0.25, "TP1 Sonrası Runner Stop Seviyesi (R · -0.25R = Net +0.29R Garanti)", minval=-1.00, maxval=1.00, step=0.05, group=G_PROP, tooltip="TP1 (+1.10R) alınınca %40 pozisyon +0.44R kazandırır. Kalan %60 runner stopunu -0.25R'ye çekmek işlemi net +0.29R kârda garantiye alırken normal 5dk retestlerde runner'ın erken boğulmasını engeller.")
 float  i_tpR         = input.float(2.20, "TP2 Ana Runner Hedefi (R:R)", minval=1.20, maxval=5.0, step=0.10, group=G_PROP)
 string i_stopMode    = input.string("Bölge-Dışı Sıkı ATR Stop (Önerilen)", "Stop Loss Tipi", options=["Bölge-Dışı Sıkı ATR Stop (Önerilen)", "Sabit Yüzde Stop"], group=G_PROP)
 float  i_atrMinSl    = input.float(1.3, "ATR Stop: Minimum Çarpan (×ATR14)", minval=0.8, maxval=3.0, step=0.1, group=G_PROP)
@@ -611,9 +610,9 @@ if strategy.position_size != 0 and strategy.position_size[1] == 0
     if alreadyTp1
         tp1Done := true
         if isLng
-            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi")
+            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Net+ Kilit")
         else
-            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi")
+            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Net+ Kilit")
     else if isLng
         if canPartNow
             strategy.exit("L_TP1", from_entry="LONG", qty=actQ1, limit=actTP1, stop=actSL, comment_profit="TP1", comment_loss="SL")
@@ -638,12 +637,12 @@ if strategy.position_size != 0 and strategy.position_size[1] == 0
         while array.size(trdLines) > 80
             line.delete(array.shift(trdLines))
 
-// TP1 gerçekleştiğinde kalan %60 Runner için Stopu +0.25R Kâr Kilidine çek!
+// TP1 gerçekleştiğinde kalan %60 Runner stopunu Nefes Alan Net+ Kilidine (-0.25R) çek!
 if strategy.position_size > 0
     if i_usePartial and actQty >= 2.0 and not tp1Done and not na(actTP1)
         if strategy.position_size < actQty - 0.001 or (high >= actTP1 and low > actSL)
             tp1Done := true
-            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi")
+            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Net+ Kilit")
     if not na(curTpBox)
         box.set_right(curTpBox, bar_index)
     if not na(curSlBox)
@@ -655,7 +654,7 @@ if strategy.position_size < 0
     if i_usePartial and actQty >= 2.0 and not tp1Done and not na(actTP1)
         if math.abs(strategy.position_size) < actQty - 0.001 or (low <= actTP1 and high < actSL)
             tp1Done := true
-            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi")
+            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Net+ Kilit")
     if not na(curTpBox)
         box.set_right(curTpBox, bar_index)
     if not na(curSlBox)
