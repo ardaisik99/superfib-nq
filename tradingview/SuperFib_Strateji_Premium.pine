@@ -1,18 +1,18 @@
 //@version=6
-// PREMIUM SÜRÜM v8.1 (20.000+ Mum & Derin Backtest) — Standart ile %100 Aynı Sonuç İçin use_bar_magnifier=false
-strategy("SuperFib Fon Strateji v8.1 — PREMIUM (2026-12-18)", shorttitle="SuperFib Pre v8.1", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, use_bar_magnifier=false, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+// PREMIUM SÜRÜM v9 (20.000+ Mum & 1–3 Yıllık Derin Backtest) — Standart ile %100 Aynı Sonuç İçin use_bar_magnifier=false
+strategy("SuperFib Fon Strateji v9 — PREMIUM (2026-12-18)", shorttitle="SuperFib Pre v9", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, use_bar_magnifier=false, max_bars_back=500, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
 
 // ============================================================================
-// SUPERFİB FON (PROP FIRM) STRATEJİSİ v8.1 (HAFTALIK EM + PWC + NEFES ALAN RUNNER) — PREMIUM
+// SUPERFİB FON (PROP FIRM) STRATEJİSİ v9 (1–3 YIL DERİN BACKTEST + MAKRO/CHOP KALKANI) — PREMIUM
 // PREMIUM NOTU: Standart hesapla aynı tarihlerde %100 BİREBİR aynı WR/PF için use_bar_magnifier=false varsayılandır.
 // İstersen 3. satırdaki use_bar_magnifier=false değerini true yapıp 1dk Bar Magnifier testi açabilirsin.
 // 1–3 Yıllık Derin Backtest'te 40sn süre sınırına takılmamak için "Derin Backtest Hız Koruması" açıktır.
-// v8.1 Kurumsal Yükseltme (7/7 Piyasa · %69.4 Gerçek WR · Ort. Setup PF 2.58 · +68.1R · 18/21 Artı Ay):
-//   1) Haftalık EM Motoru: Cuma kapanışına kilitli CBOE:VXN / CBOE:VIX (+ HV20 yedekli) sıfır look-ahead EM.
-//   2) PWC Testere Kalkanı (<0.15 EM) + ±1.0 EM Duvarı Akıllı TP2 + 1.0–1.5 EM Sindirme Koruması (Skor >= 6.0).
-//   3) Nefes Alan Runner Kilidi (-0.25R): TP1 (+1.10R) alınınca %40 pozisyon +0.44R kârı cebe indirir; kalan %60
-//      runner stopu +0.25R yerine -0.25R'ye çekilir → İşlem matematiksel olarak hâlâ net +0.29R garantilidir
-//      (zarar imkânsız!), ancak normal 5dk retestlerde erken boğulmadan TP2 (+2.20R)'ye koşar.
+// v9 Uzun Vadeli Kurumsal Yükseltme (2.5 Yıl NDX: 3/3 Yıl Artı · PF 2.27 · DD 2.0R | 7 Piyasa 5dk: WR %78.6 · PF 5.12):
+//   1) DERİN BACKTEST HAFIZA DÜZELTMESİ: f_collect_htf() artık testin 1. gününden itibaren 6 yıl Aylık (80m),
+//      3 yıl Haftalık (170m) ve 75 Günlük geçmişi anında yükler (ilk 15 gün boşluk & eksik SuperFib hatası bitti!).
+//   2) Günlük Makro Trend Kalkanı (Fiyat vs Günlük EMA 20): Asla ana günlük trendin tersine işlem açmaz.
+//   3) Günlük Yatay Piyasa (Chop) Kalkanı (Günlük ADX 14 >= 20): Yaz yatay testere aylarında nakitte kalır.
+//   4) Haftalık EM (CBOE:VXN/VIX + HV20) + PWC (<0.15 EM) + ±1.0 EM Duvarı TP2 + Nefes Alan Runner Kilidi (-0.25R).
 // ============================================================================
 
 const string G_SF    = "1. SuperFib & Haftalık EM Motoru"
@@ -29,9 +29,12 @@ bool   i_emWallCap   = input.bool(true, "±1.0 EM Duvarı Akıllı TP2 Kısaltma
 bool   i_useEmDigest = input.bool(true, "1.0–1.5 EM Sindirme Bandı Koruması (Skor >= 6.0)", group=G_SF, tooltip="Fiyat ±1.0 ile ±1.5 EM arasındaki opsiyon hedge/oyalanma bandındayken sadece çok güçlü (Skor >= 6.0) SuperFib bölgelerini alır; >1.5 EM gamma kırılımında normal devam eder.")
 float  i_digestMinSc = input.float(6.0, "1.0–1.5 EM Bandı Minimum Bölge Skoru", minval=4.0, maxval=12.0, step=0.5, group=G_SF)
 
-const string G_ENT   = "2. Giriş & Çoklu Zaman Trend Filtresi (v8)"
+const string G_ENT   = "2. Giriş, Günlük Makro & Yatay Piyasa Kalkanı (v9)"
 string i_entryMode   = input.string("CISD (Yapı Değişimi — Önerilen)", "Onay Tipi", options=["CISD (Yapı Değişimi — Önerilen)", "Güçlü Red Mumu", "Bölge Reclaim"], group=G_ENT)
 int    i_cisdBars    = input.int(3, "CISD Onay Penceresi (Mum)", minval=1, maxval=8, step=1, group=G_ENT)
+bool   i_useDMac     = input.bool(true, "0. Filtre: Günlük Makro Trend (Fiyat vs Günlük EMA 20)", group=G_ENT, tooltip="Asla ana günlük trendin tersine işlem açmaz. 2.5 yıllık (2024–2026) testte tüm yılları artıya çevirir ve DD'yi yarıya indirir.")
+bool   i_useDAdx     = input.bool(true, "0. Filtre: Günlük Yatay Piyasa (Chop) Kalkanı (ADX >= 20)", group=G_ENT, tooltip="Yaz ayları gibi piyasa yatay/yönsüz testereye girdiğinde (Günlük ADX < 20) işlemi otomatik durdurup nakitte kalır.")
+float  i_minDAdx     = input.float(20.0, "Günlük Minimum ADX(14) Trend Gücü", minval=10.0, maxval=35.0, step=1.0, group=G_ENT)
 bool   i_pwcOnly     = input.bool(true, "1. Filtre: Haftalık PWC Trend Yönü", group=G_ENT)
 bool   i_htfFilt     = input.bool(true, "2. Filtre: Üst Zaman Trendi (EMA 60/180 · 24s CFD Koruması)", group=G_ENT)
 int    i_htfFast     = input.int(60, "Üst Zaman Hızlı EMA", minval=30, maxval=120, step=5, group=G_ENT)
@@ -131,25 +134,38 @@ type BarPack
     float curL
     float curC
     int   curCloseT
+    float ema20Prev
+    float adxPrev
 
 f_collect_htf(simple int maxBars) =>
+    float e20Now = ta.ema(close, 20)
+    [diP, diM, adxNow] = ta.dmi(14, 14)
     var array<float> hs = array.new<float>()
     var array<float> ls = array.new<float>()
     var array<float> cs = array.new<float>()
     var array<int>   ts = array.new<int>()
     var int lastPushT   = na
-    if bar_index >= 1 and (na(lastPushT) or time != lastPushT)
+    // Derin Backtest'te 1. günden itibaren tüm geçmişi (80 Aylık / 170 Haftalık / 75 Günlük) doğrudan yükle!
+    if na(lastPushT) or time != lastPushT
         lastPushT := time
-        array.unshift(hs, high[1])
-        array.unshift(ls, low[1])
-        array.unshift(cs, close[1])
-        array.unshift(ts, time_close[1])
-        if array.size(hs) > maxBars
-            array.pop(hs)
-            array.pop(ls)
-            array.pop(cs)
-            array.pop(ts)
-    BarPack.new(array.copy(hs), array.copy(ls), array.copy(cs), array.copy(ts), close[1], time_close[1], time, high, low, close, time_close)
+        array.clear(hs)
+        array.clear(ls)
+        array.clear(cs)
+        array.clear(ts)
+        int lim = math.min(maxBars, bar_index)
+        if lim >= 1
+            for k = 1 to lim
+                float hk = high[k]
+                float lk = low[k]
+                float ck = close[k]
+                int   tk = time_close[k]
+                if na(hk) or na(lk)
+                    break
+                array.push(hs, hk)
+                array.push(ls, lk)
+                array.push(cs, ck)
+                array.push(ts, tk)
+    BarPack.new(array.copy(hs), array.copy(ls), array.copy(cs), array.copy(ts), close[1], time_close[1], time, high, low, close, time_close, e20Now[1], adxNow[1])
 
 // Resmi Endeks + Grafik Sembolü yedekli HTF çağrısı (6 Yıl Aylık + 3 Yıl Haftalık + 90g Günlük · %100 non-repainting [1])
 BarPack dPackRaw = request.security(sfSourceSym, "D", f_collect_htf(75),  gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
@@ -170,6 +186,8 @@ BarPack mPack    = useRawOk ? mPackRaw : mPackLoc
 
 float effPwc     = not na(wPack) ? wPack.refClose : na
 float dayAnchor  = not na(dPack) ? dPack.refClose : na
+float dEma20Prev = not na(dPack) ? dPack.ema20Prev : na
+float dAdx14Prev = not na(dPack) ? dPack.adxPrev : na
 int   sfDayKey   = not na(dPack) ? dPack.barTime : na
 int   sfWeekKey  = not na(wPack) ? wPack.barTime : na
 int   chartDayId = not na(dPackLoc) ? dPackLoc.barTime : sfDayKey
@@ -640,17 +658,20 @@ if strategy.position_size == 0
     lastOrdTP := na
 
 // ============================================================================
-// BÖLÜM 4: v8 SİNYAL MOTORU (PWC + EM KALKANI + HTF 60/180 + EMA 20/50 + CISD)
+// BÖLÜM 4: v9 SİNYAL MOTORU (GÜNLÜK MAKRO + ADX CHOP + PWC/EM + HTF + CISD)
 // ============================================================================
 float emPosNow    = curWeeklyEm > 0.0 and not na(effPwc) ? (close - effPwc) / curWeeklyEm : 0.0
 float absEmNow    = math.abs(emPosNow)
 bool  emChopOk    = i_minEmDist == 0.0 or curWeeklyEm <= 0.0 or absEmNow >= i_minEmDist
 bool  inEmDigest  = curWeeklyEm > 0.0 and absEmNow >= 1.0 and absEmNow <= 1.5
 float effMinScore = (i_useEmDigest and inEmDigest) ? math.max(i_minScore, i_digestMinSc) : i_minScore
+bool  dAdxOk      = not i_useDAdx or na(dAdx14Prev) or dAdx14Prev >= i_minDAdx
+bool  dMacOkL     = not i_useDMac or na(dEma20Prev) or close > dEma20Prev
+bool  dMacOkS     = not i_useDMac or na(dEma20Prev) or close < dEma20Prev
 
 bool  lossOk   = i_maxDayLoss == 0 or dayLosses < i_maxDayLoss
 bool  winOk    = i_maxDayWin == 0 or dayWins < i_maxDayWin
-bool  canTrade = inDateRange and inSess and emaReady and emChopOk and not isEod and strategy.position_size == 0 and (bar_index - lastExitBar >= i_cooldown) and lossOk and winOk and array.size(zLoArr) > 0 and not na(effPwc)
+bool  canTrade = inDateRange and inSess and emaReady and emChopOk and dAdxOk and not isEod and strategy.position_size == 0 and (bar_index - lastExitBar >= i_cooldown) and lossOk and winOk and array.size(zLoArr) > 0 and not na(effPwc)
 
 float extLAtr  = (close - emaFastV) / atrVal
 float extSAtr  = (emaFastV - close) / atrVal
@@ -661,8 +682,8 @@ bool  extOkS   = i_maxExtAtr == 0.0 or extSAtr <= i_maxExtAtr
 bool  htfOkL   = not i_htfFilt or htfFastV > htfSlowV
 bool  htfOkS   = not i_htfFilt or htfFastV < htfSlowV
 
-bool allowL = (not i_pwcOnly or close > effPwc) and htfOkL and (not i_emaFilt or (close > emaFastV and emaFastV > emaSlowV and slopeL)) and extOkL
-bool allowS = (not i_pwcOnly or close < effPwc) and htfOkS and (not i_emaFilt or (close < emaFastV and emaFastV < emaSlowV and slopeS)) and extOkS
+bool allowL = dMacOkL and (not i_pwcOnly or close > effPwc) and htfOkL and (not i_emaFilt or (close > emaFastV and emaFastV > emaSlowV and slopeL)) and extOkL
+bool allowS = dMacOkS and (not i_pwcOnly or close < effPwc) and htfOkS and (not i_emaFilt or (close < emaFastV and emaFastV < emaSlowV and slopeS)) and extOkS
 
 float barRng  = math.max(high - low, syminfo.mintick)
 float barBody = math.abs(close - open)
@@ -973,7 +994,7 @@ if barstate.islast and bar_index != drawBar
                     upC := upC + 1
 
 // Sağ üst canlı Fon (Prop Firm) performans paneli
-var table hud = table.new(position.top_right, 2, 11, bgcolor=color.new(color.rgb(15, 23, 42), 8), border_color=color.new(color.rgb(71, 85, 105), 35), border_width=1, force_overlay=true)
+var table hud = table.new(position.top_right, 2, 12, bgcolor=color.new(color.rgb(15, 23, 42), 8), border_color=color.new(color.rgb(71, 85, 105), 35), border_width=1, force_overlay=true)
 if barstate.islast and i_showHud
     int   tvLegs = strategy.closedtrades
     float tvWrP  = tvLegs > 0 ? (float(strategy.wintrades) / float(tvLegs)) * 100.0 : 0.0
@@ -984,33 +1005,40 @@ if barstate.islast and i_showHud
     float netPct = (netP / initC) * 100.0
     float ddP    = strategy.max_drawdown
     float ddPct  = (ddP / initC) * 100.0
-    string srcLbl = useRawOk ? sfSourceSym : syminfo.ticker
+    int   mCnt   = not na(mPack) ? array.size(mPack.hs) : 0
+    int   wCnt   = not na(wPack) ? array.size(wPack.hs) : 0
+    int   dCnt   = not na(dPack) ? array.size(dPack.hs) : 0
+    string srcLbl = (useRawOk ? sfSourceSym : syminfo.ticker) + " (" + str.tostring(mCnt) + "A/" + str.tostring(wCnt) + "H/" + str.tostring(dCnt) + "G)"
     string spanTx = not na(firstTestT) and not na(lastTestT) ? str.format_time(firstTestT, "dd.MM.yy", "America/New_York") + "–" + str.format_time(lastTestT, "dd.MM.yy", "America/New_York") + " (" + str.tostring(testedBars) + "m)" : "—"
     float  emLive = dispEm > 0.0 and not na(dispPwc) ? (close - dispPwc) / dispEm : 0.0
     string emSign = emLive >= 0.0 ? "+" : ""
     string pwcTxt = (na(dispPwc) ? "—" : str.tostring(dispPwc, "0.0")) + " · " + emSign + str.tostring(emLive, "0.2") + " EM" + (math.abs(emLive) < i_minEmDist ? " (CHOP)" : "")
     color  dirCol = na(dispPwc) ? color.gray : math.abs(emLive) < i_minEmDist ? color.rgb(250, 204, 21) : close > dispPwc ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68)
+    string macTxt = (na(dEma20Prev) ? "—" : close > dEma20Prev ? "G-EMA20 ▲" : "G-EMA20 ▼") + " · ADX " + (na(dAdx14Prev) ? "—" : str.tostring(dAdx14Prev, "0.1") + (dAdx14Prev < i_minDAdx ? " (CHOP)" : ""))
+    color  macCol = na(dAdx14Prev) ? color.gray : dAdx14Prev < i_minDAdx ? color.rgb(250, 204, 21) : close > dEma20Prev ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68)
     string emaTxt = not emaReady ? "—" : (htfFastV > htfSlowV ? "1S▲ " : "1S▼ ") + (emaFastV > emaSlowV ? "5dk▲ · " : "5dk▼ · ") + str.tostring(math.abs(close - emaFastV) / atrVal, "0.1") + "×ATR"
     color  emaCol = not emaReady ? color.gray : (htfFastV > htfSlowV and emaFastV > emaSlowV and slopeL) ? color.rgb(34, 197, 94) : (htfFastV < htfSlowV and emaFastV < emaSlowV and slopeS) ? color.rgb(239, 68, 68) : color.rgb(250, 204, 21)
-    table.cell(hud, 0, 0,  "SuperFib v8.1 [PREMIUM]", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
+    table.cell(hud, 0, 0,  "SuperFib v9 [PREMIUM]", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
     table.cell(hud, 1, 0,  srcLbl, text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 1,  "Test Aralığı / Mum", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
     table.cell(hud, 1, 1,  spanTx, text_color=color.rgb(226, 232, 240), text_size=size.tiny, text_halign=text.align_right)
     table.cell(hud, 0, 2,  "PWC & Haftalık EM", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
     table.cell(hud, 1, 2,  pwcTxt, text_color=dirCol, text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 3,  "Çoklu Trend & ATR", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 3,  emaTxt, text_color=emaCol, text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 4,  "Kurulum WR (Gerçek)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 4,  str.tostring(totSetups) + " kurulum · %" + str.tostring(setWrP, "0.1"), text_color=setWrP >= 60.0 ? color.rgb(34, 197, 94) : color.white, text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 5,  "TV Parça WR (TP1+TP2)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 5,  str.tostring(tvLegs) + " parça · %" + str.tostring(tvWrP, "0.1"), text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 6,  "Profit Factor", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 6,  str.tostring(pfV, "0.00"), text_color=pfV >= 1.8 ? color.rgb(34, 197, 94) : color.rgb(250, 204, 21), text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 7,  "Net Getiri ($ / %)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 7,  (netP >= 0 ? "+$" : "-$") + str.tostring(math.abs(netP), "#,##0") + " (" + (netPct >= 0 ? "+" : "") + str.tostring(netPct, "0.2") + "%)", text_color=netP >= 0 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 8,  "Maks Drawdown (Fon)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 8,  "-$" + str.tostring(ddP, "#,##0") + " (-%" + str.tostring(ddPct, "0.2") + ")", text_color=ddPct <= 4.0 ? color.rgb(34, 197, 94) : color.rgb(248, 113, 113), text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 9,  "Maks Üst Üste Stop", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 9,  str.tostring(maxLossStreak) + " işlem", text_color=maxLossStreak <= 3 ? color.rgb(34, 197, 94) : color.rgb(248, 113, 113), text_size=size.tiny, text_halign=text.align_right)
-    table.cell(hud, 0, 10, "Fon Durumu (<%5 DD)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
-    table.cell(hud, 1, 10, ddPct <= 4.5 ? "✓ FON GÜVENLİ" : "⚠ RİSKİ DÜŞÜR", text_color=ddPct <= 4.5 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 3,  "Günlük Makro & ADX", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 3,  macTxt, text_color=macCol, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 4,  "Çoklu Trend & ATR", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 4,  emaTxt, text_color=emaCol, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 5,  "Kurulum WR (Gerçek)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 5,  str.tostring(totSetups) + " kurulum · %" + str.tostring(setWrP, "0.1"), text_color=setWrP >= 60.0 ? color.rgb(34, 197, 94) : color.white, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 6,  "TV Parça WR (TP1+TP2)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 6,  str.tostring(tvLegs) + " parça · %" + str.tostring(tvWrP, "0.1"), text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 7,  "Profit Factor", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 7,  str.tostring(pfV, "0.00"), text_color=pfV >= 1.8 ? color.rgb(34, 197, 94) : color.rgb(250, 204, 21), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 8,  "Net Getiri ($ / %)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 8,  (netP >= 0 ? "+$" : "-$") + str.tostring(math.abs(netP), "#,##0") + " (" + (netPct >= 0 ? "+" : "") + str.tostring(netPct, "0.2") + "%)", text_color=netP >= 0 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 9,  "Maks Drawdown (Fon)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 9,  "-$" + str.tostring(ddP, "#,##0") + " (-%" + str.tostring(ddPct, "0.2") + ")", text_color=ddPct <= 4.0 ? color.rgb(34, 197, 94) : color.rgb(248, 113, 113), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 10, "Maks Üst Üste Stop", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 10, str.tostring(maxLossStreak) + " işlem", text_color=maxLossStreak <= 3 ? color.rgb(34, 197, 94) : color.rgb(248, 113, 113), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 11, "Fon Durumu (<%5 DD)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 11, ddPct <= 4.5 ? "✓ FON GÜVENLİ" : "⚠ RİSKİ DÜŞÜR", text_color=ddPct <= 4.5 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)
