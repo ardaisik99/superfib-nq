@@ -816,18 +816,28 @@ float twapVal = twapSum / float(twapCnt)
 // Aktif 5dk ICT Fair Value Gap (FVG) takibi (en fazla son 5 boşluk · O(5) ultra hızlı)
 f_update_fvgs(bFvgLo, bFvgHi, bFvgBi, sFvgLo, sFvgHi, sFvgBi, atrVal)
 
-var float actEntry  = na
-var float actRDist  = na
-var float actTp2R   = 2.10
-var float actSL     = na
-var float actLockSL = na
-var float actTP1    = na
-var float actTP2    = na
-var float actQty    = 0.0
-var float actQ1     = 1.0
-var bool  tp1Done   = false
-var float lastOrdSL = na
-var float lastOrdTP = na
+f_json_entry(string dirS, string motS, float entP, float slP, float tp1P, float lkP, float tp2P, float tp2Rv, float rPts, float qV, float rUsd, float pwcV, float emV) =>
+    string tmS = str.format_time(time, "HH:mm", "America/New_York")
+    '{"event":"ENTRY","dir":"' + dirS + '","motor":"' + motS + '","ticker":"' + syminfo.ticker + '","time":"' + tmS + '","entry":' + str.tostring(entP, "0.00") + ',"sl":' + str.tostring(slP, "0.00") + ',"tp1":' + str.tostring(tp1P, "0.00") + ',"lock":' + str.tostring(lkP, "0.00") + ',"tp2":' + str.tostring(tp2P, "0.00") + ',"tp2R":' + str.tostring(tp2Rv, "0.00") + ',"riskPts":' + str.tostring(rPts, "0.00") + ',"qty":' + str.tostring(qV, "0") + ',"riskUsd":' + str.tostring(rUsd, "0") + ',"pwc":' + (na(pwcV) ? "null" : str.tostring(pwcV, "0.0")) + ',"emPos":' + str.tostring(emV, "0.00") + '}'
+
+f_json_exit(string evS, string dirS, string motS, float entP, float exP, float lkP, float rNetV, float rUsd) =>
+    string tmS = str.format_time(time, "HH:mm", "America/New_York")
+    '{"event":"' + evS + '","dir":"' + dirS + '","motor":"' + motS + '","ticker":"' + syminfo.ticker + '","time":"' + tmS + '","entry":' + str.tostring(entP, "0.00") + ',"exit":' + str.tostring(exP, "0.00") + ',"lock":' + str.tostring(lkP, "0.00") + ',"rNet":' + str.tostring(rNetV, "0.00") + ',"riskUsd":' + str.tostring(rUsd, "0") + '}'
+
+var float  actEntry  = na
+var float  actRDist  = na
+var float  actTp2R   = 2.10
+var float  actSL     = na
+var float  actLockSL = na
+var float  actTP1    = na
+var float  actTP2    = na
+var float  actQty    = 0.0
+var float  actQ1     = 1.0
+var float  actRiskU  = 1000.0
+var string actMotor  = ""
+var bool   tp1Done   = false
+var float  lastOrdSL = na
+var float  lastOrdTP = na
 
 var box   curTpBox  = na
 var box   curSlBox  = na
@@ -838,13 +848,16 @@ var array<line> trdLines = array.new<line>()
 bool canDrawHist = true
 
 if (isEod or afterEndDt) and strategy.position_size != 0
-    strategy.close_all(comment=afterEndDt ? "Tarih Sonu" : "EOD Kapanış")
+    string eodDir = strategy.position_size > 0 ? "LONG" : "SHORT"
+    float  eodR   = not na(actEntry) and not na(actRDist) and actRDist > 0.0 ? ((strategy.position_size > 0 ? close - actEntry : actEntry - close) / actRDist) : 0.0
+    strategy.close_all(comment=afterEndDt ? "Tarih Sonu" : "EOD Kapanış", alert_message=f_json_exit("EOD", eodDir, actMotor, nz(actEntry, close), close, nz(actLockSL, close), eodR, actRiskU))
 
 // Dolum mumunda (Fill Bar) gerçek giriş fiyatına göre SL / TP1 / EM-uyumlu TP2 / Kâr Kilidi kilitle
 if strategy.position_size != 0 and strategy.position_size[1] == 0
     float fillPx     = strategy.position_avg_price
     float rUse       = not na(actRDist) and actRDist > 0.0 ? actRDist : fillPx * 0.0022
     bool  isLng      = strategy.position_size > 0
+    string fDir      = isLng ? "LONG" : "SHORT"
     bool  canPartNow = i_usePartial and actQty >= 2.0
     bool  alreadyTp1 = canPartNow and math.abs(strategy.position_size) < actQty - 0.001
     actEntry  := fillPx
@@ -852,24 +865,31 @@ if strategy.position_size != 0 and strategy.position_size[1] == 0
     actLockSL := isLng ? fillPx + rUse * i_lockR : fillPx - rUse * i_lockR
     actTP1    := isLng ? fillPx + rUse * i_tp1R  : fillPx - rUse * i_tp1R
     actTP2    := isLng ? fillPx + rUse * actTp2R : fillPx - rUse * actTp2R
+    float pFrac  = i_partPct / 100.0
+    float tp2Net = pFrac * i_tp1R + (1.0 - pFrac) * actTp2R
+    float lkNet  = pFrac * i_tp1R + (1.0 - pFrac) * i_lockR
+    string mTp1  = f_json_exit("TP1",       fDir, actMotor, fillPx, actTP1,    actLockSL, i_tp1R,  actRiskU)
+    string mTp2  = f_json_exit("TP2",       fDir, actMotor, fillPx, actTP2,    actLockSL, canPartNow ? tp2Net : actTp2R, actRiskU)
+    string mSl   = f_json_exit("SL",        fDir, actMotor, fillPx, actSL,     actLockSL, -1.0,    actRiskU)
+    string mLock = f_json_exit("LOCK_EXIT", fDir, actMotor, fillPx, actLockSL, actLockSL, lkNet,   actRiskU)
     if alreadyTp1
         tp1Done := true
         if isLng
-            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi")
+            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=mTp2, alert_loss=mLock)
         else
-            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi")
+            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=mTp2, alert_loss=mLock)
     else if isLng
         if canPartNow
-            strategy.exit("L_TP1", from_entry="LONG", qty=actQ1, limit=actTP1, stop=actSL, comment_profit="TP1", comment_loss="SL")
-            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actSL, comment_profit="TP2", comment_loss="SL")
+            strategy.exit("L_TP1", from_entry="LONG", qty=actQ1, limit=actTP1, stop=actSL, comment_profit="TP1", comment_loss="SL", alert_profit=mTp1, alert_loss=mSl)
+            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actSL, comment_profit="TP2", comment_loss="SL", alert_profit=mTp2, alert_loss=mSl)
         else
-            strategy.exit("L_EXIT", from_entry="LONG", limit=actTP2, stop=actSL, comment_profit="TP", comment_loss="SL")
+            strategy.exit("L_EXIT", from_entry="LONG", limit=actTP2, stop=actSL, comment_profit="TP", comment_loss="SL", alert_profit=mTp2, alert_loss=mSl)
     else
         if canPartNow
-            strategy.exit("S_TP1", from_entry="SHORT", qty=actQ1, limit=actTP1, stop=actSL, comment_profit="TP1", comment_loss="SL")
-            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actSL, comment_profit="TP2", comment_loss="SL")
+            strategy.exit("S_TP1", from_entry="SHORT", qty=actQ1, limit=actTP1, stop=actSL, comment_profit="TP1", comment_loss="SL", alert_profit=mTp1, alert_loss=mSl)
+            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actSL, comment_profit="TP2", comment_loss="SL", alert_profit=mTp2, alert_loss=mSl)
         else
-            strategy.exit("S_EXIT", from_entry="SHORT", limit=actTP2, stop=actSL, comment_profit="TP", comment_loss="SL")
+            strategy.exit("S_EXIT", from_entry="SHORT", limit=actTP2, stop=actSL, comment_profit="TP", comment_loss="SL", alert_profit=mTp2, alert_loss=mSl)
     if i_drawSLTP and canDrawHist
         curTpBox := box.new(left=bar_index, top=math.max(fillPx, actTP2), right=bar_index + 1, bottom=math.min(fillPx, actTP2), xloc=xloc.bar_index, extend=extend.none, border_color=color.new(color.rgb(22, 163, 74), 32), border_width=1, bgcolor=color.new(color.rgb(22, 163, 74), 86), force_overlay=true)
         curSlBox := box.new(left=bar_index, top=math.max(fillPx, actSL), right=bar_index + 1, bottom=math.min(fillPx, actSL), xloc=xloc.bar_index, extend=extend.none, border_color=color.new(color.rgb(220, 38, 38), 32), border_width=1, bgcolor=color.new(color.rgb(220, 38, 38), 86), force_overlay=true)
@@ -887,7 +907,8 @@ if strategy.position_size > 0
     if i_usePartial and actQty >= 2.0 and not tp1Done and not na(actTP1)
         if strategy.position_size < actQty - 0.001 or (high >= actTP1 and low > actSL)
             tp1Done := true
-            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi")
+            float pFL = i_partPct / 100.0
+            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=f_json_exit("TP2", "LONG", actMotor, actEntry, actTP2, actLockSL, pFL * i_tp1R + (1.0 - pFL) * actTp2R, actRiskU), alert_loss=f_json_exit("LOCK_EXIT", "LONG", actMotor, actEntry, actLockSL, actLockSL, pFL * i_tp1R + (1.0 - pFL) * i_lockR, actRiskU))
     if not na(curTpBox)
         box.set_right(curTpBox, bar_index)
     if not na(curSlBox)
@@ -899,7 +920,8 @@ if strategy.position_size < 0
     if i_usePartial and actQty >= 2.0 and not tp1Done and not na(actTP1)
         if math.abs(strategy.position_size) < actQty - 0.001 or (low <= actTP1 and high < actSL)
             tp1Done := true
-            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi")
+            float pFS = i_partPct / 100.0
+            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=f_json_exit("TP2", "SHORT", actMotor, actEntry, actTP2, actLockSL, pFS * i_tp1R + (1.0 - pFS) * actTp2R, actRiskU), alert_loss=f_json_exit("LOCK_EXIT", "SHORT", actMotor, actEntry, actLockSL, actLockSL, pFS * i_tp1R + (1.0 - pFS) * i_lockR, actRiskU))
     if not na(curTpBox)
         box.set_right(curTpBox, bar_index)
     if not na(curSlBox)
@@ -1195,25 +1217,33 @@ if sigDir != 0
     actTP2    := tp2P
     actQty    := calcQ
     actQ1     := qPart
+    actRiskU  := riskBudget
+    actMotor  := zLbl
     actFromLon := inLonNow
     tp1Done   := false
     lastOrdSL := slP
     lastOrdTP := tp2P
-    bool canPart = i_usePartial and calcQ >= 2.0
+    bool   canPart  = i_usePartial and calcQ >= 2.0
+    string dTag     = sigDir == 1 ? "LONG" : "SHORT"
+    float  pF       = i_partPct / 100.0
+    string alEnt    = f_json_entry(dTag, zLbl, estEnt, slP, tp1P, actLockSL, tp2P, tp2RUse, rDist, calcQ, riskBudget, effPwc, emPosNow)
+    string alTp1    = f_json_exit("TP1", dTag, zLbl, estEnt, tp1P, actLockSL, i_tp1R, riskBudget)
+    string alTp2    = f_json_exit("TP2", dTag, zLbl, estEnt, tp2P, actLockSL, canPart ? (pF * i_tp1R + (1.0 - pF) * tp2RUse) : tp2RUse, riskBudget)
+    string alSl     = f_json_exit("SL",  dTag, zLbl, estEnt, slP,  actLockSL, -1.0,   riskBudget)
     if sigDir == 1
-        strategy.entry("LONG", strategy.long, qty=calcQ, comment="LONG " + zLbl, alert_message="SuperFib NQ LONG " + zLbl)
+        strategy.entry("LONG", strategy.long, qty=calcQ, comment="LONG " + zLbl, alert_message=alEnt)
         if canPart
-            strategy.exit("L_TP1", from_entry="LONG", qty=qPart, limit=tp1P, stop=slP, comment_profit="TP1", comment_loss="SL")
-            strategy.exit("L_TP2", from_entry="LONG", limit=tp2P, stop=slP, comment_profit="TP2", comment_loss="SL")
+            strategy.exit("L_TP1", from_entry="LONG", qty=qPart, limit=tp1P, stop=slP, comment_profit="TP1", comment_loss="SL", alert_profit=alTp1, alert_loss=alSl)
+            strategy.exit("L_TP2", from_entry="LONG", limit=tp2P, stop=slP, comment_profit="TP2", comment_loss="SL", alert_profit=alTp2, alert_loss=alSl)
         else
-            strategy.exit("L_EXIT", from_entry="LONG", limit=tp2P, stop=slP, comment_profit="TP", comment_loss="SL")
+            strategy.exit("L_EXIT", from_entry="LONG", limit=tp2P, stop=slP, comment_profit="TP", comment_loss="SL", alert_profit=alTp2, alert_loss=alSl)
     else
-        strategy.entry("SHORT", strategy.short, qty=calcQ, comment="SHORT " + zLbl, alert_message="SuperFib NQ SHORT " + zLbl)
+        strategy.entry("SHORT", strategy.short, qty=calcQ, comment="SHORT " + zLbl, alert_message=alEnt)
         if canPart
-            strategy.exit("S_TP1", from_entry="SHORT", qty=qPart, limit=tp1P, stop=slP, comment_profit="TP1", comment_loss="SL")
-            strategy.exit("S_TP2", from_entry="SHORT", limit=tp2P, stop=slP, comment_profit="TP2", comment_loss="SL")
+            strategy.exit("S_TP1", from_entry="SHORT", qty=qPart, limit=tp1P, stop=slP, comment_profit="TP1", comment_loss="SL", alert_profit=alTp1, alert_loss=alSl)
+            strategy.exit("S_TP2", from_entry="SHORT", limit=tp2P, stop=slP, comment_profit="TP2", comment_loss="SL", alert_profit=alTp2, alert_loss=alSl)
         else
-            strategy.exit("S_EXIT", from_entry="SHORT", limit=tp2P, stop=slP, comment_profit="TP", comment_loss="SL")
+            strategy.exit("S_EXIT", from_entry="SHORT", limit=tp2P, stop=slP, comment_profit="TP", comment_loss="SL", alert_profit=alTp2, alert_loss=alSl)
 
 // ============================================================================
 // BÖLÜM 5: SAĞ KENAR GÜNCEL SARI BÖLGELER + HAFTALIK EM ÇİZGİLERİ (0 plot())

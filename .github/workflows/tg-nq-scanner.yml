@@ -1,0 +1,23 @@
+name: SuperFib NQ v13 — 5m Telegram Signal Scanner
+
+on:
+  schedule:
+    # Mon-Fri 13:00-21:55 UTC (covers 08:00-17:55 ET in both EDT and EST)
+    - cron: '*/5 13-21 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger SuperFib NQ v13 Autonomous 5m Scanner
+        env:
+          TG_WEBHOOK_SECRET: ${{ secrets.TG_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$TG_WEBHOOK_SECRET" ]; then
+            echo "TG_WEBHOOK_SECRET secret is not set."
+            exit 1
+          fi
+          curl -fsS --max-time 25 "https://superfib-nq.vercel.app/api/tg-scan?key=${TG_WEBHOOK_SECRET}&window=8"
+          echo ""
