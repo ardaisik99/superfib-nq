@@ -5,7 +5,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(200).json({
       ok: true,
-      service: 'SuperFib NQ v13 TradingView Instant Webhook (<1s)',
+      service: 'SuperFib NQ Dual-Engine (5m v13 + 1m Pro+ v16) TradingView Instant Webhook (<1s)',
       usage: 'TradingView Alarm -> Webhook URL olarak POST gönderin (?key=...)',
     });
   }
