@@ -1,60 +1,109 @@
-name: SuperFib NQ Dual-Engine (5m v13 + 1m Roket v18) Telegram Scanner
+name: SuperFib NQ Dual-Engine (5m v13 + 1m Roket v18) Live Session Runner
 
 on:
   schedule:
-    # Mon-Fri 13:00-21:55 UTC (covers 08:00-17:55 ET in both EDT and EST)
-    - cron: '*/5 13-21 * * 1-5'
+    # Low-frequency session launchers (NEVER throttled like */5!):
+    # 1) 13:20 UTC = 09:20 EDT (Summer NY open) / 08:20 EST
+    - cron: '20 13 * * 1-5'
+    # 2) 14:15 UTC = 09:15 EST (Winter NY open — seamless handoff!)
+    - cron: '15 14 * * 1-5'
+    # 3) 18:40 UTC = 13:40 EST / 14:40 EDT (Power Hour through 16:05 ET EOD)
+    - cron: '40 18 * * 1-5'
   workflow_dispatch:
+    inputs:
+      max_minutes:
+        description: 'Max live monitoring minutes (default 330 = full session until 16:05 ET)'
+        required: false
+        default: '330'
 
 concurrency:
-  group: tg-nq-dual-scanner
-  cancel-in-progress: false
+  group: tg-nq-live-session
+  cancel-in-progress: true
 
 jobs:
-  scan:
+  live_session:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 355
     steps:
-      - name: Run 5m v13 + 1m Roket v18 Dual Scanner (60s 1m Loop)
+      - name: Continuous 60s NY-Session Dual Scanner (5m v13 + 1m Roket v18)
         env:
           TG_WEBHOOK_SECRET: ${{ secrets.TG_WEBHOOK_SECRET }}
-          EVENT_NAME: ${{ github.event_name }}
+          MAX_MINUTES: ${{ github.event.inputs.max_minutes || '330' }}
         run: |
           if [ -z "$TG_WEBHOOK_SECRET" ]; then
             echo "TG_WEBHOOK_SECRET secret is not set."
             exit 1
           fi
 
-          # Pass 1: Scan BOTH 5m v13 and 1m Roket v18 immediately
-          RESP=$(curl -fsS --max-time 28 "https://superfib-nq.vercel.app/api/tg-scan?key=${TG_WEBHOOK_SECRET}&strategy=all&window=7&window1m=2.5")
-          echo "[Pass 1 - ALL] $RESP"
+          START_EPOCH=$(date +%s)
+          MAX_SEC=$(( MAX_MINUTES * 60 ))
+          LAST_1M_MS=0
+          PASS=0
 
-          LAST_1M_MS=$(echo "$RESP" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.latest1mCloseMs || 0);")
+          echo "Starting continuous 60s NY-session runner (max ${MAX_MINUTES} min)..."
 
-          # Manual dispatch finishes in 1 pass; scheduled runs continue 4x 1m ticks inside the 5m window
-          if [ "$EVENT_NAME" != "schedule" ]; then
-            exit 0
-          fi
-
-          for TICK in 2 3 4 5; do
-            NOW_SEC=$(date +%S | sed 's/^0*//')
-            NOW_SEC=${NOW_SEC:-0}
-            WAIT_SEC=$(( (67 - NOW_SEC) % 60 ))
-            if [ "$WAIT_SEC" -lt 15 ]; then
-              WAIT_SEC=$((WAIT_SEC + 60))
+          while true; do
+            NOW_EPOCH=$(date +%s)
+            ELAPSED=$(( NOW_EPOCH - START_EPOCH ))
+            if [ "$ELAPSED" -ge "$MAX_SEC" ]; then
+              echo "Reached max session duration (${MAX_MINUTES}m). Exiting cleanly."
+              break
             fi
-            sleep "$WAIT_SEC"
+
+            # Check New York time (minutes of day)
+            NY_MIN_DAY=$(TZ="America/New_York" date +'%H %M' | awk '{print ($1+0)*60 + ($2+0)}')
+            NY_MIN=$(TZ="America/New_York" date +'%M' | sed 's/^0*//')
+            NY_MIN=${NY_MIN:-0}
+
+            # Stop automatically after NY market close (16:05 ET = 965)
+            if [ "$NY_MIN_DAY" -ge 965 ]; then
+              echo "NY session closed (${NY_MIN_DAY}m >= 16:05 ET). Exiting cleanly."
+              break
+            fi
+
+            # Before 09:30 ET (570), sleep calmly in 60s steps until 09:30 ET
+            if [ "$NY_MIN_DAY" -lt 570 ]; then
+              echo "[Pre-Market ${NY_MIN_DAY}m] Waiting for 09:30 ET..."
+              sleep 60
+              continue
+            fi
+
+            PASS=$(( PASS + 1 ))
+
+            # Scan BOTH 5m v13 + 1m v18 on pass 1 and right after every 5m close (:00, :05, :10...)
+            if [ "$PASS" -eq 1 ] || [ $(( NY_MIN % 5 )) -eq 0 ]; then
+              STRAT="all"
+            else
+              STRAT="v18"
+            fi
 
             if [ "$LAST_1M_MS" -gt 0 ] 2>/dev/null; then
-              URL="https://superfib-nq.vercel.app/api/tg-scan?key=${TG_WEBHOOK_SECRET}&strategy=v18&since_ms=${LAST_1M_MS}&window1m=2"
+              URL="https://superfib-nq.vercel.app/api/tg-scan?key=${TG_WEBHOOK_SECRET}&strategy=${STRAT}&window=5&since_ms=${LAST_1M_MS}&window1m=2"
             else
-              URL="https://superfib-nq.vercel.app/api/tg-scan?key=${TG_WEBHOOK_SECRET}&strategy=v18&window1m=1.5"
+              URL="https://superfib-nq.vercel.app/api/tg-scan?key=${TG_WEBHOOK_SECRET}&strategy=${STRAT}&window=5&window1m=2"
             fi
 
-            R1=$(curl -fsS --max-time 25 "$URL" || echo '{"ok":false}')
-            echo "[Pass ${TICK} - 1m v18] $R1"
-            NEW_MS=$(echo "$R1" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.latest1mCloseMs||0);}catch{console.log(0);}" 2>/dev/null || echo 0)
+            RESP=$(curl -fsS --max-time 25 "$URL" || echo '{"ok":false}')
+            SENT_CNT=$(echo "$RESP" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.sentCount??0);}catch{console.log(-1);}" 2>/dev/null || echo -1)
+            NEW_MS=$(echo "$RESP" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.latest1mCloseMs||0);}catch{console.log(0);}" 2>/dev/null || echo 0)
+            BAR_ET=$(echo "$RESP" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log((d.v18_1m&&d.v18_1m.latestClosedBarET)||'?');}catch{console.log('?');}" 2>/dev/null || echo '?')
+
             if [ "$NEW_MS" -gt 0 ] 2>/dev/null; then
               LAST_1M_MS="$NEW_MS"
             fi
+
+            NY_CLK=$(TZ="America/New_York" date +'%H:%M:%S')
+            echo "[${NY_CLK} ET | Pass ${PASS} | ${STRAT}] bar=${BAR_ET} sent=${SENT_CNT}"
+            if [ "$SENT_CNT" -gt 0 ] 2>/dev/null; then
+              echo "  -> DELIVERED: $RESP"
+            fi
+
+            # Align strictly to :06 past the next minute (6 seconds after 1m candle close!)
+            NOW_SEC=$(date +%S | sed 's/^0*//')
+            NOW_SEC=${NOW_SEC:-0}
+            WAIT_SEC=$(( (66 - NOW_SEC) % 60 ))
+            if [ "$WAIT_SEC" -lt 10 ]; then
+              WAIT_SEC=$(( WAIT_SEC + 60 ))
+            fi
+            sleep "$WAIT_SEC"
           done
