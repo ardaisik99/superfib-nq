@@ -126,10 +126,8 @@ export default async function handler(req, res) {
 
     if (resV13 && !resV13.error) {
       for (const ev of resV13.recentEvents || []) {
-        if (SENT_EVENT_IDS.has(ev.id)) continue;
-        const html = ev.type === 'ENTRY'
-          ? formatEntrySignal(ev, 'SuperFib NQ v13 · 5dk Otonom Motor')
-          : formatManageEvent(ev);
+        if (ev.type === 'EOD' || SENT_EVENT_IDS.has(ev.id)) continue;
+        const html = ev.type === 'ENTRY' ? formatEntrySignal(ev) : formatManageEvent(ev);
         await sendTelegramMessage(token, chatId, html);
         rememberEvent(ev.id);
         sent.push({ strategy: 'v13_5m', id: ev.id, type: ev.type, dir: ev.dir, motor: ev.motor });
@@ -138,10 +136,8 @@ export default async function handler(req, res) {
 
     if (resV18 && !resV18.error) {
       for (const ev of resV18.recentEvents || []) {
-        if (SENT_EVENT_IDS.has(ev.id)) continue;
-        const html = ev.type === 'ENTRY'
-          ? formatEntrySignal(ev, 'SuperFib NQ 1m Roket v18 · 1dk Otonom Motor')
-          : formatManageEvent(ev);
+        if (ev.type === 'EOD' || SENT_EVENT_IDS.has(ev.id)) continue;
+        const html = ev.type === 'ENTRY' ? formatEntrySignal(ev) : formatManageEvent(ev);
         await sendTelegramMessage(token, chatId, html);
         rememberEvent(ev.id);
         sent.push({ strategy: 'v18_1m', id: ev.id, type: ev.type, dir: ev.dir, motor: ev.motor });

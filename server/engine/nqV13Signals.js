@@ -122,10 +122,10 @@ export async function scanNqV13Live({
   basisSamples.sort((a, b) => a - b);
   const currentBasis = basisSamples.length >= 5 ? basisSamples[Math.floor(basisSamples.length / 2)] : 0;
 
-  // Merge strictly CLOSED 5m bars (bar close = (timestamp + 300) * 1000 <= nowMs - 2000)
+  // Merge strictly CLOSED 5m bars (bar close = (timestamp + 300) * 1000 <= nowMs - 500)
   const mergedMap = new Map();
   for (const qb of rawNqBars) {
-    if ((qb.timestamp + 300) * 1000 > nowMs - 2000) continue;
+    if ((qb.timestamp + 300) * 1000 > nowMs - 500) continue;
     const key = `${qb.date}_${qb.timeET}`;
     const ex = ndxByKey.get(key);
     if (ex) {
@@ -141,7 +141,7 @@ export async function scanNqV13Live({
     }
   }
   for (const nb of rawNdxBars) {
-    if ((nb.timestamp + 300) * 1000 > nowMs - 2000) continue;
+    if ((nb.timestamp + 300) * 1000 > nowMs - 500) continue;
     mergedMap.set(`${nb.date}_${nb.timeET}`, { ...nb });
   }
 

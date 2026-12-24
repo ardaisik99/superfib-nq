@@ -24,6 +24,7 @@ export default async function handler(req, res) {
 
   try {
     const html = formatTvWebhookPayload(req.body);
+    if (!html) return res.status(200).json({ ok: true, skipped: true });
     await sendTelegramMessage(token, chatId, html);
     return res.status(200).json({ ok: true, delivered: true });
   } catch (err) {

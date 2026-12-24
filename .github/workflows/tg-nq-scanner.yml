@@ -98,11 +98,11 @@ jobs:
               echo "  -> DELIVERED: $RESP"
             fi
 
-            # Align strictly to :06 past the next minute (6 seconds after 1m candle close!)
+            # Align strictly to :02 past the next minute (2 seconds after 1m candle close!)
             NOW_SEC=$(date +%S | sed 's/^0*//')
             NOW_SEC=${NOW_SEC:-0}
-            WAIT_SEC=$(( (66 - NOW_SEC) % 60 ))
-            if [ "$WAIT_SEC" -lt 10 ]; then
+            WAIT_SEC=$(( (62 - NOW_SEC) % 60 ))
+            if [ "$WAIT_SEC" -lt 8 ]; then
               WAIT_SEC=$(( WAIT_SEC + 60 ))
             fi
             sleep "$WAIT_SEC"
