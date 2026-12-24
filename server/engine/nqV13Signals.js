@@ -75,6 +75,7 @@ function computeDailyMacro(priorD) {
  */
 export async function scanNqV13Live({
   includeLondon = false,
+  includeFormingBar = true,
   capital = 100000,
   riskPct = 1.0,
   recentWindowMin = 7,
@@ -122,14 +123,14 @@ export async function scanNqV13Live({
   basisSamples.sort((a, b) => a - b);
   const currentBasis = basisSamples.length >= 5 ? basisSamples[Math.floor(basisSamples.length / 2)] : 0;
 
-  // Merge strictly CLOSED 5m bars (bar close = (timestamp + 300) * 1000 <= nowMs - 500)
+  // Merge closed 5m bars + live forming ^NDX 5m bar (when includeFormingBar=true for instant alerts!)
   const mergedMap = new Map();
   for (const qb of rawNqBars) {
     if ((qb.timestamp + 300) * 1000 > nowMs - 500) continue;
     const key = `${qb.date}_${qb.timeET}`;
     const ex = ndxByKey.get(key);
     if (ex) {
-      mergedMap.set(key, { ...ex });
+      mergedMap.set(key, { ...ex, isForming: false });
     } else if (basisSamples.length >= 5) {
       mergedMap.set(key, {
         ...qb,
@@ -137,12 +138,14 @@ export async function scanNqV13Live({
         high: Number((qb.high - currentBasis).toFixed(2)),
         low: Number((qb.low - currentBasis).toFixed(2)),
         close: Number((qb.close - currentBasis).toFixed(2)),
+        isForming: false,
       });
     }
   }
   for (const nb of rawNdxBars) {
-    if ((nb.timestamp + 300) * 1000 > nowMs - 500) continue;
-    mergedMap.set(`${nb.date}_${nb.timeET}`, { ...nb });
+    const isClosed = (nb.timestamp + 300) * 1000 <= nowMs - 500;
+    if (!isClosed && !includeFormingBar) continue;
+    mergedMap.set(`${nb.date}_${nb.timeET}`, { ...nb, isForming: !isClosed });
   }
 
   const closedBars = Array.from(mergedMap.values()).sort((a, b) => a.timestamp - b.timestamp);
@@ -244,7 +247,7 @@ export async function scanNqV13Live({
     for (let i = 0; i < dayBars.length; i++) {
       const b = dayBars[i];
       const m = minsET(b.timeET);
-      const barCloseMs = (b.timestamp + 300) * 1000;
+      const barCloseMs = b.isForming ? nowMs : (b.timestamp + 300) * 1000;
       const tr = prevC === null ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - prevC), Math.abs(b.low - prevC));
       atr14 = atr14 === null ? tr : (atr14 * 13 + tr) / 14;
       ema20 = ema20 === null ? b.close : b.close * k20 + ema20 * (1 - k20);

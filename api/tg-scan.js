@@ -43,9 +43,15 @@ export default async function handler(req, res) {
     const runV13 = strategyParam === 'all' || strategyParam === 'v13' || strategyParam === '5m';
     const runV18 = strategyParam === 'all' || strategyParam === 'v18' || strategyParam === 'v16' || strategyParam === '1m';
     const includeLondon = req.query?.london === '1' || req.query?.london === 'true';
-    const window5m = Math.max(4, Math.min(30, Number(req.query?.window || 6)));
+    const window5m = Math.max(2, Math.min(30, Number(req.query?.window || 6)));
     const window1m = Math.max(1, Math.min(15, Number(req.query?.window1m || 2.5)));
     const sinceMs1m = Math.max(0, Number(req.query?.since_ms || 0));
+    const skipSet = new Set(
+      String(req.query?.skip_ids || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
     const forceStatus = req.query?.status === '1';
     const forceTest = String(req.query?.test || '');
 
@@ -126,7 +132,7 @@ export default async function handler(req, res) {
 
     if (resV13 && !resV13.error) {
       for (const ev of resV13.recentEvents || []) {
-        if (ev.type === 'EOD' || SENT_EVENT_IDS.has(ev.id)) continue;
+        if (ev.type === 'EOD' || SENT_EVENT_IDS.has(ev.id) || skipSet.has(ev.id)) continue;
         const html = ev.type === 'ENTRY' ? formatEntrySignal(ev) : formatManageEvent(ev);
         await sendTelegramMessage(token, chatId, html);
         rememberEvent(ev.id);
@@ -136,7 +142,7 @@ export default async function handler(req, res) {
 
     if (resV18 && !resV18.error) {
       for (const ev of resV18.recentEvents || []) {
-        if (ev.type === 'EOD' || SENT_EVENT_IDS.has(ev.id)) continue;
+        if (ev.type === 'EOD' || SENT_EVENT_IDS.has(ev.id) || skipSet.has(ev.id)) continue;
         const html = ev.type === 'ENTRY' ? formatEntrySignal(ev) : formatManageEvent(ev);
         await sendTelegramMessage(token, chatId, html);
         rememberEvent(ev.id);
