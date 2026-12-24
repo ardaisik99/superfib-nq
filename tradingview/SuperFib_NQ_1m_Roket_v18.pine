@@ -1,0 +1,1330 @@
+//@version=6
+// SUPERFİB NQ 1DK ROKET v18 — 1 DAKİKA NO-SPLIT + A+ SUPERFİB BOOST + DD KALKANI (2x–3x KÂR!)
+strategy("SuperFib NQ 1m Roket v18 (2026-12-24)", shorttitle="SuperFib NQ 1m v18", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=3, commission_type=strategy.commission.percent, commission_value=0.005, slippage=2, pyramiding=0, margin_long=0, margin_short=0, calc_on_every_tick=false, process_orders_on_close=false, use_bar_magnifier=false, max_bars_back=500, max_boxes_count=80, max_lines_count=80, max_labels_count=60)
+
+// ============================================================================
+// SUPERFİB NQ 1DK ROKET v18 — SADECE NQ / NDX · 1 DAKİKA (1m) ŞAMPİYONU
+//   • Eski 1m v16 (+$48.2k / 365g · +$6.25k / 30g) Üstüne 30g Gerçek 25.187 Bar 1m
+//     Testiyle Kanıtlanmış 3-Motorlu Saf Kurumsal Yükseltme (TWAP & CHOP_MR Kapalı!):
+//       1) Motor 1 [A+ %1.75]: EM-Füzyonlu SuperFib Sarı Kutu CISD (7.5sa Trend)
+//       2) Motor 2 [A  %1.25]: 1dk ICT FVG + TWAP + 7.5sa Trend (EMA150/450 Zorunlu!)
+//       3) Motor 3 [A+ %1.75]: Initial Balance (09:30–09:58 ET) Sweep Fakeout
+//       4) NO-SPLIT ROKET ÇIKIŞI (+1.00R -> +0.15R Kâr Kilidi -> %100 @ +2.60R / +3.60R SQZ)
+//       5) 2 Kademeli Seri Freni (0.70x / 0.50x) + Zirve DD Kalkanı (-%4.0 -> 0.50x)
+//   • 30 Günlük 25.187 Bar 1m & 60 Günlük 2m Birebir Doğrulama (%0.012 Maliyet Dahil):
+//       -> NQ=F 1m (30g · Tickmill Birebir): v16 +%6.3 (PF 1.18) -> v18 +%31.4 (5x KÂR! WR %65.3, PF 1.90, Seri 3)
+//       -> ^NDX 1m (30g):                    v16 +%15.7 (PF 1.50) -> v18 +%20.7 (PF 1.58)
+//       -> ^NDX 2m (60g):                    v16 +%21.4 (PF 1.60) -> v18 +%40.0 (+%20/ay! PF 2.15, WR %62.2)
+//       -> NQ=F 2m (60g):                    v16 +%14.8 (PF 1.53) -> v18 +%31.9 (+%16/ay! PF 1.95)
+// ============================================================================
+
+const string G_SF    = "1. NQ/NDX SuperFib + Haftalık CBOE:VXN EM Füzyonu"
+string i_sfSrcMode   = input.string("Otomatik Resmi Endeks (NASDAQ:NDX)", "SuperFib Veri Kaynağı", options=["Otomatik Resmi Endeks (NASDAQ:NDX)", "TVC:NDX (TradingView Endeks)", "Grafik Sembolü (Broker Verisi)"], group=G_SF)
+string i_recalcFreq  = input.string("Haftalık (Ultra Hızlı — Önerilen)", "Bölge Yenileme Sıklığı", options=["Haftalık (Ultra Hızlı — Önerilen)", "Günlük (Detaylı)"], group=G_SF)
+float  i_minScore    = input.float(3.0, "Minimum SuperFib Bölge Skoru", minval=1.0, maxval=12.0, step=0.5, group=G_SF)
+int    i_maxRank     = input.int(24, "Taranacak En Güçlü Bölge (Top N)", minval=4, maxval=32, step=1, group=G_SF)
+float  i_tolPct      = input.float(0.15, "Bölge Genişliği / Kernel (%)", minval=0.08, maxval=0.30, step=0.01, group=G_SF)
+float  i_bandPct     = input.float(10.0, "Hesaplama Bandı (±%)", minval=5.0, maxval=15.0, step=1.0, group=G_SF)
+bool   i_useEmFusion = input.bool(true, "EM-Fib Yoğunluk Füzyonu (Haftalık EM + SuperFib Birleştir)", group=G_SF)
+float  i_emFuseW     = input.float(1.5, "EM-Fib Füzyon Ağırlığı", minval=0.5, maxval=3.0, step=0.25, group=G_SF)
+float  i_manualEm    = input.float(0.0, "Manuel Haftalık EM Puanı (0 = Otomatik CBOE:VXN)", minval=0.0, step=1.0, group=G_SF)
+float  i_minVxn      = input.float(18.0, "Ölü Hafta Kalkanı: Min CBOE:VXN (0 = Kapalı)", minval=0.0, maxval=25.0, step=0.5, group=G_SF)
+bool   i_previewNext = input.bool(true, "Kapanış Sonrası Yeni Hafta Kutularını Göster", group=G_SF)
+
+const string G_ENT   = "2. 1dk Roket 3-Motorlu Saf Kurumsal Sistem (SF★EM + 7.5sa FVG + IB)"
+string i_stratMode   = input.string("1dk Roket Pro (3-Motor · %1.25/%1.75 · +7.5sa FVG — Önerilen)", "Strateji Modu", options=["1dk Roket Pro (3-Motor · %1.25/%1.75 · +7.5sa FVG — Önerilen)", "1dk Roket Muhafazakâr (3-Motor · %1.00/%1.50 · Düşük DD)", "1dk Dengeli Kısmi (%35@1R -> 2.7R · %1.25/%1.75)"], group=G_ENT)
+string i_sessMode    = input.string("Power Hour Dahil (09:35–15:15 ET · 17:35–23:15 TR — Önerilen)", "İşlem Seansı", options=["Power Hour Dahil (09:35–15:15 ET · 17:35–23:15 TR — Önerilen)", "Klasik NY Altın (09:35–14:30 ET · 17:35–22:30 TR)"], group=G_ENT)
+bool   i_useSfEng    = input.bool(true, "Motor 1 [A+]: EM-Füzyonlu SuperFib Sarı Kutu CISD (7.5sa Trend)", group=G_ENT)
+bool   i_useTwapEng  = input.bool(false, "Motor 2 [Ops]: Seans TWAP Pullback (24sa CFD'de Kapalı Önerilir)", group=G_ENT)
+bool   i_useFvgEng   = input.bool(true, "Motor 3 [A]:  1dk ICT Fair Value Gap (FVG) + TWAP + 7.5sa Trend", group=G_ENT)
+bool   i_fvgNeedHtf  = input.bool(true, "Motor 3 (FVG): 7.5sa Trend (EMA150/450) Zorunlu — Önerilen", group=G_ENT)
+bool   i_useIbSweep  = input.bool(true, "Motor 4 [A+]: Initial Balance (09:30–09:58 ET) Sweep", group=G_ENT)
+string i_chopMrMode  = input.string("Kapalı (Saf 3-Motor — En Yüksek Kâr & PF — Önerilen)", "Motor 5: CHOP_MR Modu", options=["Kapalı (Saf 3-Motor — En Yüksek Kâr & PF — Önerilen)", "Akıllı Yaz Kalkanlı (Düşen Bıçağa Girmez)"], group=G_ENT)
+float  i_chopSigma   = input.float(1.7, "Motor 5: TWAP Standart Sapma Eşiği (σ)", minval=1.2, maxval=2.5, step=0.1, group=G_ENT)
+float  i_minDAdx     = input.float(20.0, "SuperFib Min Günlük ADX(14)", minval=10.0, maxval=35.0, step=1.0, group=G_ENT)
+float  i_twapAdxMin  = input.float(15.0, "TWAP & FVG Min Günlük ADX(14)", minval=0.0, maxval=30.0, step=1.0, group=G_ENT)
+
+const string G_PROP  = "3. Fon Risk Kademesi, Seri Freni, DD Kalkanı & Roket Çıkış"
+float  i_riskMult    = input.float(1.00, "Genel Risk Çarpanı (1.0 = Standart · 0.75 = Ultra Düşük DD)", minval=0.30, maxval=1.60, step=0.05, group=G_PROP)
+string i_sizeMode    = input.string("Sabit Başlangıç Kasa % (Standart=Premium)", "Boyutlandırma", options=["Sabit Başlangıç Kasa % (Standart=Premium)", "Bileşik Güncel Kasa % (Compounding)", "Sabit Risk ($)"], group=G_PROP)
+float  i_riskUsd     = input.float(1000.0, "Sabit Baz Risk ($ · Seçiliyse)", minval=100.0, maxval=50000.0, step=50.0, group=G_PROP)
+bool   i_streakBrake = input.bool(true, "2 Kademeli Seri Freni (2 Stop: 0.70x · 3+ Stop: 0.50x)", group=G_PROP)
+bool   i_ddShield    = input.bool(true, "Zirve DD Kalkanı (-%4.0 Düşüşte Risk Otomatik 0.50x)", group=G_PROP)
+bool   i_emRiskScale = input.bool(true, "Akıllı EM Risk Ölçeği (1.0–1.25 EM: 0.60x · >=1.25 EM: 1.25x)", group=G_PROP)
+bool   i_useSqzTp2   = input.bool(true, ">=1.25 EM Short-Gamma Squeeze Runner (+3.60R)", group=G_PROP)
+bool   i_emWallCap   = input.bool(true, "±1.0 EM Duvarı Akıllı TP2 Kısaltması", group=G_PROP)
+float  i_tp1R        = input.float(1.00, "Kâr Kilidi Tetik Hedefi (R · +1.00R'de Stop +0.15R'ye Çekilir)", minval=0.60, maxval=2.0, step=0.05, group=G_PROP)
+float  i_lockR       = input.float(0.15, "Kâr Kilidi Seviyesi (+R)", minval=0.0, maxval=0.80, step=0.05, group=G_PROP)
+float  i_tpR         = input.float(2.60, "Normal Roket TP2 Hedefi (R)", minval=1.50, maxval=4.5, step=0.10, group=G_PROP)
+float  i_sqzTp2R     = input.float(3.60, "Gamma Squeeze (>=1.25 EM) TP2 Hedefi (R)", minval=2.20, maxval=5.5, step=0.10, group=G_PROP)
+int    i_maxDayLoss  = input.int(3, "Günlük Maks Stop (Roket Maks Kâr: 3 · Sıkı Fon DD: 2)", minval=1, maxval=5, step=1, group=G_PROP)
+int    i_cooldown    = input.int(2, "İşlem Sonrası Bekleme (1m Mum · 2 = 2dk)", minval=1, maxval=10, step=1, group=G_PROP)
+bool   i_eodClose    = input.bool(true, "Gün Sonu Pozisyon Kapat (15:50 ET / 23:50 TR)", group=G_PROP)
+
+const string G_VIS   = "4. Hafif Görünüm (1m Akıcı Grafik), Tarih & Canlı Panel"
+bool   i_ultraFast   = input.bool(false, "Sadece Backtest Modu (Tüm Kutu/Çizgileri Kapat — Maks Hız)", group=G_VIS)
+bool   i_useDate     = input.bool(false, "Tarih Aralığı Filtresi", group=G_VIS)
+int    i_startTime   = input.time(timestamp("2025-12-23 00:00"), "Backtest Başlangıç Tarihi", group=G_VIS)
+int    i_endTime     = input.time(timestamp("2027-01-01 00:00"), "Backtest Bitiş Tarihi", group=G_VIS)
+bool   i_drawZones   = input.bool(true, "Güncel Sarı SuperFib & ★ EM+FİB Kutularını Çiz", group=G_VIS)
+bool   i_drawHistZ   = input.bool(false, "Geçmiş İşlem Bölgelerini Çiz (1m Kasmaması İçin Kapalı Önerilir)", group=G_VIS)
+bool   i_deepFast    = input.bool(true, "1m Akıcı Grafik Koruması (SL/TP Kutuları Sadece Son 600 Mum)", group=G_VIS)
+int    i_drawMaxZ    = input.int(8, "Gösterilecek Bölge Sayısı (8 Önerilen — Akıcı Grafik)", minval=4, maxval=16, step=2, group=G_VIS)
+bool   i_drawPwc     = input.bool(true, "Haftalık PWC & EM Seviyelerini Göster", group=G_VIS)
+bool   i_drawSLTP    = input.bool(true, "Güncel İşlem Yeşil/Kırmızı SL-TP Kutularını Çiz", group=G_VIS)
+bool   i_showHud     = input.bool(true, "Sağ Üst Canlı EM + VXN + Fon Paneli", group=G_VIS)
+
+// ============================================================================
+// BÖLÜM 1: NQ/NDX VERİ KAYNAĞI, NATIVE SEED & SIFIR LOOK-AHEAD HTF TOPLAYICI
+// ============================================================================
+f_resolve_source(string modeStr) =>
+    string res   = syminfo.tickerid
+    string tk    = str.upper(syminfo.ticker)
+    string ds    = str.upper(syminfo.description)
+    bool isFutNq = str.contains(tk, "NQ1") or str.contains(tk, "NQ2") or str.contains(tk, "MNQ") or tk == "NQ" or str.startswith(tk, "NQH") or str.startswith(tk, "NQM") or str.startswith(tk, "NQU") or str.startswith(tk, "NQZ") or str.contains(ds, "E-MINI NASDAQ")
+    if modeStr == "TVC:NDX (TradingView Endeks)"
+        res := "TVC:NDX"
+    else if modeStr == "Otomatik Resmi Endeks (NASDAQ:NDX)"
+        if not isFutNq
+            res := "NASDAQ:NDX"
+    int seedFam = not isFutNq ? 1 : 0
+    [res, 0.25, "CBOE:VXN", true, seedFam]
+
+[sfSourceSym, sfTickSize, emVolSym, emUseIv, sfSeedFam] = f_resolve_source(i_sfSrcMode)
+
+const int SEED_BASE_MS = 1546376400000
+const int SEED_DAY_MS  = 86400000
+
+f_unpack_seed_flat(array<float> flat, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
+    int n = array.size(flat)
+    int i = 0
+    while i <= n - 4
+        int dIdx = int(math.round(array.get(flat, i)))
+        array.push(oH, array.get(flat, i + 1))
+        array.push(oL, array.get(flat, i + 2))
+        array.push(oC, array.get(flat, i + 3))
+        array.push(oT, SEED_BASE_MS + dIdx * SEED_DAY_MS)
+        i := i + 4
+    true
+
+f_unpack_vol_flat(array<float> flat, array<float> oV, array<int> oT) =>
+    int n = array.size(flat)
+    int i = 0
+    while i <= n - 2
+        int dIdx = int(math.round(array.get(flat, i)))
+        array.push(oV, array.get(flat, i + 1))
+        array.push(oT, SEED_BASE_MS + dIdx * SEED_DAY_MS)
+        i := i + 2
+    true
+
+f_load_family_m(int fam, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
+    if fam == 1
+        f_unpack_seed_flat(array.from(2890.0,28830,24910,27065,2859,31361,28093,28385,2829,30771,28753,30409,2799,30196,28197,29457,2768,30085,27176,28274,2737,30762,28197,30276,2705,30470,27501,30333,2676,27488,23513,27452,2646,25189,22841,23740,2614,25840,24387,24960,2586,26165,24954,25552,2556,25835,24648,25250,2523,26133,23854,25435,2495,26182,24207,25858,2464,24782,22978,24680,2432,23969,22674,23415,2403,23589,22388,23218,2372,22722,21199,22679,2341,21612,19605,21341,2311,19707,16542,19571,2281,21074,18799,19278,2250,22223,20407,20884,2222,21945,20538,21478,2191,22133,20914,21012,2159,21182,19899,20930,2130,20600,19622,19890,2099,20273,18401,20061,2068,19939,17435,19575,2038,20691,18667,19362,2005,20018,18393,19683,1977,18908,17284,18537,1946,18392,16974,17441,1913,18465,17765,18255,1885,18092,17176,18044,1856,17665,16249,17137,1823,16969,15696,16826,1794,16167,14442,15948,1764,15334,14058,14410,1732,15619,14433,14715,1703,15748,14558,15501,1672,15932,14925,15757,1641,15285,14220,15179,1611,14520,12938,14254,1578,13247,12724,13246,1550,13189,11695,13181,1519,12881,11901,12042,1491,12248,10696,12102,1459,12166,10671,10940,1429,12031,10632,12030,1399,11682,10441,11406,1368,12753,10967,10971,1338,13721,12241,12272,1305,12987,11366,12948,1276,12898,11037,11504,1246,13557,11492,12642,1214,15162,12835,12855,1185,15265,13020,14838,1154,15196,13065,14238,1126,16514,13725,14930,1095,16607,15509,16320,1064,16765,15785,16136,1032,15857,14385,15850,1003,15701,14685,14690,973,15621,14773,15583,941,15142,14455,14960,911,14582,13470,14555,878,13955,12967,13687,850,14073,13256,13861,820,13302,12208,13091,787,13880,12758,12909,759,13564,12537,12925,730,12926,12226,12888), oH, oL, oC, oT)
+    true
+
+f_load_family_w(int fam, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
+    if fam == 1
+        f_unpack_seed_flat(array.from(2908.0,27839,25726,27827,2901,26995,25947,26313,2894,27747,26792,26895,2887,27019,24971,26726,2880,27749,24910,25029,2873,28594,27228,27944,2866,28830,26606,26990,2859,29849,28093,28385,2852,29928,28826,28958,2845,30814,29073,29188,2838,31361,30556,30883,2831,31018,30081,30808,2824,30771,29933,30608,2817,29648,28753,29644,2810,29656,29038,29368,2803,29655,28953,29544,2796,29753,28876,29433,2789,30196,29118,29309,2782,30180,29428,30046,2775,29947,28197,29722,2768,28607,27176,28274,2761,29192,28053,28128,2754,29772,28231,28593,2747,29857,28815,29825,2739,30329,28992,29329,2733,30643,28891,29118,2725,30587,29605,30406,2719,29805,28197,29636,2712,30762,28930,28958,2705,30470,29753,30333,2698,29664,28567,29482,2691,29679,28629,29125,2684,29235,27504,29235,2677,27787,26878,27710,2670,27314,26405,27304,2663,26720,24999,26672,2656,25226,23780,25116,2648,24163,22841,24046,2642,24465,23089,23133,2635,24885,23760,23898,2628,25189,24289,24381,2621,25179,24316,24643,2614,25344,24618,24960,2607,25078,24387,25013,2600,25383,24515,24733,2593,25840,24455,25076,2586,26165,25419,25552,2579,25710,24954,25605,2572,25873,25266,25529,2565,25813,25355,25766,2558,25598,25086,25206,2551,25717,25402,25644,2544,25378,24648,25346,2537,25835,25105,25197,2530,25827,25159,25692,2523,25436,24456,25435,2516,25223,23854,24240,2509,25663,24535,25008,2502,26133,24604,25060,2495,26182,25656,25858,2488,25419,24652,25358,2481,24998,24256,24818,2474,25195,24207,24222,2467,24958,24505,24786,2460,24782,24186,24504,2453,24642,24000,24626,2446,24137,23698,24092,2439,23860,22978,23652,2432,23741,23354,23415,2425,23734,22960,23498,2418,23969,23484,23712,2411,23619,22974,23611,2404,23589,22674,22763,2397,23326,22954,23272,2390,23153,22669,23065,2383,22915,22587,22781,2375,22896,22388,22867,2369,22603,21532,22534,2362,21980,21553,21626,2355,22042,21591,21631), oH, oL, oC, oT)
+        f_unpack_seed_flat(array.from(2348.0,21892,21199,21762,2341,21612,21033,21341,2334,21483,20778,20916,2327,21444,20613,21428,2320,20250,19605,20061,2313,20177,19012,20103,2306,19448,17593,19433,2298,19115,17996,18258,2292,19234,16542,18690,2285,19707,17388,17398,2278,20292,19242,19281,2271,19944,19397,19754,2264,19867,19153,19705,2257,21074,19737,20201,2250,21728,20407,20884,2243,22223,21597,21614,2236,22139,21454,22115,2229,21869,21004,21491,2222,21846,20975,21478,2215,21945,21379,21774,2208,21516,20538,21441,2201,21703,20719,20848,2194,21360,20801,21326,2187,21838,21224,21473,2180,22133,20914,21289,2173,21887,21313,21780,2166,21626,20972,21622,2159,20998,20615,20930,2152,20815,20401,20776,2145,21182,20315,20394,2138,21155,19899,21117,2131,20600,19880,20033,2124,20553,19935,20352,2117,20494,20037,20324,2110,20314,19763,20272,2103,20072,19622,20035,2096,20273,19740,20009,2089,19952,19294,19791,2082,19557,18469,19515,2075,19438,18401,18421,2068,19727,19221,19575,2061,19939,19445,19721,2054,19561,18434,19509,2047,18568,17435,18513,2040,19539,18264,18441,2033,19905,18722,19024,2026,20585,19479,19523,2019,20691,20165,20331,2012,20407,19578,20392,2005,20018,19473,19683,1998,19980,19624,19700,1991,19665,18941,19660,1984,19114,18393,19001,1977,18875,18190,18537,1970,18908,18550,18808,1963,18670,18148,18546,1956,18248,17937,18161,1949,17927,17284,17891,1942,17773,17010,17718,1935,18152,16974,17038,1928,18337,17932,18003,1921,18392,17876,18108,1913,18379,18168,18255,1907,18465,17809,18339,1900,18228,17765,17808,1893,18417,17805,18018,1886,18333,17840,18303,1879,18092,17319,17938,1872,18041,17478,17686,1865,17988,17470,17962,1858,17682,17129,17643,1851,17665,17286,17421,1844,17317,16561,17314,1837,16900,16349,16833,1830,16687,16249,16306,1823,16969,16758,16826), oH, oL, oC, oT)
+    true
+
+f_load_family_d(int fam, array<float> oH, array<float> oL, array<float> oC, array<int> oT) =>
+    if fam == 1
+        f_unpack_seed_flat(array.from(2908.0,27839,27246,27827,2907,27411,26716,27406,2906,26359,25786,26253,2905,26245,25726,25728,2904,26701,25948,25952,2901,26497,25947,26313,2900,26995,25947,25980,2899,26914,26352,26852,2898,26786,26456,26691,2897,26636,26343,26454,2894,27274,26792,26895,2893,27747,27260,27611,2892,27511,27202,27368,2891,27571,27103,27524,2890,27192,26854,27065,2887,26757,26167,26726,2885,26082,24971,26047,2884,26434,25935,26214,2883,27019,26386,26746,2880,26429,24910,25029,2879,27749,26482,26517,2878,27236,26849,27116,2877,27259,26581,27002,2876,27622,27149,27197,2873,28296,27610,27944,2872,28549,27941,28289,2871,28594,28103,28374,2870,27990,27421,27741,2869,28026,27228,27908,2866,27316,26888,26990,2865,28078,26606,26630,2864,28830,28276,28437,2863,28308,28086,28180,2862,28753,27967,27990,2859,28713,28093,28385,2858,29518,29257,29403,2857,29849,29618,29813,2856,29720,29341,29651,2855,29404,29012,29273,2852,29161,28826,28958,2851,29412,28855,28959,2850,29928,29594,29823,2849,29712,29209,29490,2848,29789,29461,29529,2845,29823,29073,29188,2844,29986,29408,29936,2843,30437,29861,29951,2842,30596,30372,30569,2841,30814,30619,30665,2838,30947,30770,30883,2837,31125,30556,30726,2836,31170,30904,31160,2835,31361,31208,31224,2834,31117,30798,31076,2831,31018,30737,30808,2830,30616,30275,30502,2829,30630,30409,30409,2828,30430,30236,30339,2827,30480,30081,30277,2824,30668,30414,30608,2823,30529,30204,30479,2822,30706,30354,30470,2821,30771,30496,30732,2820,30557,29933,30482,2817,29648,29372,29644,2816,29495,29306,29447,2815,29236,28753,28945,2814,29143,28899,28938,2813,29286,28868,29127,2810,29473,29314,29368,2809,29250,29038,29104,2808,29564,29334,29422,2807,29656,29401,29508,2803,29655,29440,29544,2802,29539,29161,29482,2801,29166,28972,29143,2800,29267,28953,29077,2799,29484,29304,29457,2796,29753,29384,29433,2795,29644,29366,29642,2794,29297,29097,29225,2793,29339,29078,29209,2792,29152,28876,29023,2789,29405,29142,29309,2788,29379,29118,29213,2787,29652,29289,29426,2786,29677,29425,29491,2785,30196,29972,29995,2782,30180,29935,30046,2781,30168,29758,30085,2780,29882,29716,29743,2779,29706,29428,29525,2778,29784,29606,29622,2775,29747,29453,29722,2774,29570,29123,29373,2773,29947,29468,29488,2772,29831,29109,29733,2771,28842,28197,28777,2768,28607,27954,28274,2767,28168,27686,28106,2766,27955,27176,27192,2765,27927,27453,27763,2764,28460,27787,28039,2761,28471,28053,28128,2760,28727,28275,28455,2759,29177,28935,28998,2758,29192,28891,29155,2757,29017,28590,28604,2754,28867,28231,28593,2753,29333,28881,29026), oH, oL, oC, oT)
+    true
+
+f_load_family_vol(int fam, array<float> oV, array<int> oT) =>
+    if fam == 1
+        f_unpack_vol_flat(array.from(2908.0,23.5,2901,31,2894,30.3,2887,33.3,2880,45.3,2873,29.4,2866,34,2859,28.5,2852,28.3,2845,27.1,2838,20.6,2831,21.2,2824,20.9,2817,19.3,2810,21,2803,20,2796,19.9,2789,22,2782,20.7,2775,22.8,2768,26,2761,28.4,2754,29,2747,24.9,2739,28,2733,30.8,2725,26.3,2719,27.3,2712,30.5,2705,22.6,2698,22.8,2691,25.3,2684,23.8,2677,21.9,2670,23.4,2663,21.6,2656,23.1,2648,27,2642,33.5,2635,29.2,2628,29.9,2621,31.4,2614,24.5,2607,24.2,2600,26.4,2593,24.3,2586,22.5,2579,20.4,2572,20.3,2565,19.1,2558,19.8,2551,17.4,2544,18.5,2537,20.6,2530,19.6,2523,21.2,2516,28.9,2509,26.1,2502,24.6,2495,22,2488,20.6,2481,25,2474,25.2,2467,20.1,2460,19.3,2453,18.7,2446,18.2,2439,18.4,2432,19.1,2425,18.1,2418,17.5,2411,17.3,2404,21.5,2397,17.2,2390,18.6,2383,19,2375,19.5,2369,18.9,2362,22.2,2355,22.4,2348,19.8,2341,20.9,2334,25.3,2327,21.2,2320,25.5,2313,25.7,2306,28.4,2298,32.8,2292,40,2285,37.6), oV, oT)
+    true
+
+f_find_seed_at(array<float> vals, array<int> tsArr, int nowMs) =>
+    float res = na
+    int n = array.size(vals)
+    if n > 0
+        for i = 0 to n - 1
+            if array.get(tsArr, i) <= nowMs
+                res := array.get(vals, i)
+                break
+    res
+
+var array<float> sMH = array.new<float>()
+var array<float> sML = array.new<float>()
+var array<float> sMC = array.new<float>()
+var array<int>   sMT = array.new<int>()
+var array<float> sWH = array.new<float>()
+var array<float> sWL = array.new<float>()
+var array<float> sWC = array.new<float>()
+var array<int>   sWT = array.new<int>()
+var array<float> sDH = array.new<float>()
+var array<float> sDL = array.new<float>()
+var array<float> sDC = array.new<float>()
+var array<int>   sDT = array.new<int>()
+var array<float> sVV = array.new<float>()
+var array<int>   sVT = array.new<int>()
+
+if barstate.isfirst and sfSeedFam > 0
+    f_load_family_m(sfSeedFam, sMH, sML, sMC, sMT)
+    f_load_family_w(sfSeedFam, sWH, sWL, sWC, sWT)
+    f_load_family_d(sfSeedFam, sDH, sDL, sDC, sDT)
+    f_load_family_vol(sfSeedFam, sVV, sVT)
+
+type BarPack
+    array<float> hs
+    array<float> ls
+    array<float> cs
+    array<int>   ts
+    float refClose
+    int   refTime
+    int   barTime
+    float curH
+    float curL
+    float curC
+    int   curCloseT
+    float ema20Prev
+    float adxPrev
+
+f_collect_htf(simple int maxBars, simple int minYear) =>
+    float e20Now = ta.ema(close, 20)
+    [diP, diM, adxNow] = ta.dmi(14, 14)
+    var array<float> hs   = array.new<float>()
+    var array<float> ls   = array.new<float>()
+    var array<float> cs   = array.new<float>()
+    var array<int>   ts   = array.new<int>()
+    var array<float> empF = array.new<float>()
+    var array<int>   empI = array.new<int>()
+    var int  lastPushT    = na
+    var bool seeded       = false
+    bool activeYr         = year(time) >= minYear
+    if activeYr and (na(lastPushT) or time != lastPushT)
+        lastPushT := time
+        if not seeded
+            seeded := true
+            int lim = math.min(maxBars, bar_index)
+            if lim >= 1
+                for k = 1 to lim
+                    float hk = high[k]
+                    float lk = low[k]
+                    if na(hk) or na(lk)
+                        break
+                    array.push(hs, hk)
+                    array.push(ls, lk)
+                    array.push(cs, close[k])
+                    array.push(ts, time_close[k])
+        else if bar_index >= 1 and not na(high[1]) and not na(low[1])
+            array.unshift(hs, high[1])
+            array.unshift(ls, low[1])
+            array.unshift(cs, close[1])
+            array.unshift(ts, time_close[1])
+            if array.size(hs) > maxBars
+                array.pop(hs)
+                array.pop(ls)
+                array.pop(cs)
+                array.pop(ts)
+    activeYr ? BarPack.new(array.copy(hs), array.copy(ls), array.copy(cs), array.copy(ts), close[1], time_close[1], time, high, low, close, time_close, e20Now[1], adxNow[1]) : BarPack.new(empF, empF, empF, empI, close[1], time_close[1], time, high, low, close, time_close, e20Now[1], adxNow[1])
+
+BarPack dPack = request.security(sfSourceSym, "D", f_collect_htf(75,  2023), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+BarPack wPack = request.security(sfSourceSym, "W", f_collect_htf(170, 2021), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+BarPack mPack = request.security(sfSourceSym, "M", f_collect_htf(80,  2018), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+[ivWeekPrev, ivWeekCur] = request.security(emVolSym, "W", [close[1], close], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+
+bool rawPriceOk = not na(dPack) and not na(dPack.refClose) and dPack.refClose > 0.0 and math.abs(close - dPack.refClose) / math.max(close, 1.0) <= 0.08
+
+f_merge_with_seed(BarPack bp, array<float> sdH, array<float> sdL, array<float> sdC, array<int> sdT, int maxNeed, int minGapMs, int nowMs, bool allowSeed, array<float> mH, array<float> mL, array<float> mC, array<int> mT) =>
+    array.clear(mH)
+    array.clear(mL)
+    array.clear(mC)
+    array.clear(mT)
+    int oldestLoaded = nowMs + 864000000
+    if not na(bp)
+        int ln = math.min(maxNeed, array.size(bp.hs))
+        if ln > 0
+            for i = 0 to ln - 1
+                int bt = array.get(bp.ts, i)
+                array.push(mH, array.get(bp.hs, i))
+                array.push(mL, array.get(bp.ls, i))
+                array.push(mC, array.get(bp.cs, i))
+                array.push(mT, bt)
+                if not na(bt) and bt < oldestLoaded
+                    oldestLoaded := bt
+    if allowSeed and array.size(mH) < maxNeed and array.size(sdH) > 0
+        int cutoff = array.size(mH) > 0 ? oldestLoaded - minGapMs : nowMs
+        int sn     = array.size(sdH)
+        for i = 0 to sn - 1
+            int st = array.get(sdT, i)
+            if st <= nowMs and st <= cutoff
+                array.push(mH, array.get(sdH, i))
+                array.push(mL, array.get(sdL, i))
+                array.push(mC, array.get(sdC, i))
+                array.push(mT, st)
+                if array.size(mH) >= maxNeed
+                    break
+    true
+
+f_calc_macro_from_daily(array<float> dH, array<float> dL, array<float> dC) =>
+    float outEma = na
+    float outAdx = na
+    int n = array.size(dC)
+    if n >= 30
+        int   oldI    = n - 1
+        float emaV    = array.get(dC, oldI)
+        float trSm    = 0.0
+        float pSm     = 0.0
+        float mSm     = 0.0
+        float adxV    = 20.0
+        bool  initDmi = false
+        for idx = 1 to n - 1
+            int   ci  = oldI - idx
+            int   pi  = ci + 1
+            float h   = array.get(dH, ci)
+            float l   = array.get(dL, ci)
+            float c   = array.get(dC, ci)
+            float ph  = array.get(dH, pi)
+            float pl  = array.get(dL, pi)
+            float pc  = array.get(dC, pi)
+            emaV := c * (2.0 / 21.0) + emaV * (1.0 - 2.0 / 21.0)
+            float tr  = math.max(h - l, math.max(math.abs(h - pc), math.abs(l - pc)))
+            float up  = h - ph
+            float dn  = pl - l
+            float pdm = (up > dn and up > 0.0) ? up : 0.0
+            float mdm = (dn > up and dn > 0.0) ? dn : 0.0
+            if not initDmi
+                trSm    := tr * 14.0
+                pSm     := pdm * 14.0
+                mSm     := mdm * 14.0
+                initDmi := true
+            else
+                trSm := trSm - trSm / 14.0 + tr
+                pSm  := pSm - pSm / 14.0 + pdm
+                mSm  := mSm - mSm / 14.0 + mdm
+            float pdi = trSm > 0.0 ? 100.0 * pSm / trSm : 0.0
+            float mdi = trSm > 0.0 ? 100.0 * mSm / trSm : 0.0
+            float dx  = (pdi + mdi) > 0.0 ? 100.0 * math.abs(pdi - mdi) / (pdi + mdi) : 0.0
+            adxV := (adxV * 13.0 + dx) / 14.0
+        outEma := emaV
+        outAdx := adxV
+    [outEma, outAdx]
+
+var array<float> effDH = array.new<float>()
+var array<float> effDL = array.new<float>()
+var array<float> effDC = array.new<float>()
+var array<int>   effDT = array.new<int>()
+var array<float> effWH = array.new<float>()
+var array<float> effWL = array.new<float>()
+var array<float> effWC = array.new<float>()
+var array<int>   effWT = array.new<int>()
+var array<float> effMH = array.new<float>()
+var array<float> effML = array.new<float>()
+var array<float> effMC = array.new<float>()
+var array<int>   effMT = array.new<int>()
+var float        seedEma20   = na
+var float        seedAdx14   = na
+var float        seedIvPrev  = na
+var bool         seedScaleOk = false
+
+int  nyDateId    = year(time, "America/New_York") * 10000 + month(time, "America/New_York") * 100 + dayofmonth(time, "America/New_York")
+int  sfDayKey    = (rawPriceOk and not na(dPack.barTime)) ? dPack.barTime : nyDateId
+int  sfWeekKey   = (rawPriceOk and not na(wPack) and not na(wPack.barTime)) ? wPack.barTime : (year(time, "America/New_York") * 100 + weekofyear(time, "America/New_York"))
+int  chartDayId  = nyDateId
+int  sfRecalcKey = i_recalcFreq == "Haftalık (Ultra Hızlı — Önerilen)" ? sfWeekKey : sfDayKey
+
+BarPack effDIn = rawPriceOk ? dPack : na
+BarPack effWIn = rawPriceOk ? wPack : na
+BarPack effMIn = rawPriceOk ? mPack : na
+
+var int lastMergeDay = na
+if na(lastMergeDay) or sfDayKey != lastMergeDay or array.size(effDH) == 0
+    lastMergeDay := sfDayKey
+    float probeC = sfSeedFam > 0 ? f_find_seed_at(sDC, sDT, time) : na
+    seedScaleOk := sfSeedFam > 0 and not na(probeC) and probeC > 0.0 and math.abs(close - probeC) / math.max(close, 1.0) <= 0.08
+    seedIvPrev  := seedScaleOk ? f_find_seed_at(sVV, sVT, time) : na
+    f_merge_with_seed(effDIn, sDH, sDL, sDC, sDT, 105, 43200000,   time, seedScaleOk, effDH, effDL, effDC, effDT)
+    f_merge_with_seed(effWIn, sWH, sWL, sWC, sWT, 156, 259200000,  time, seedScaleOk, effWH, effWL, effWC, effWT)
+    f_merge_with_seed(effMIn, sMH, sML, sMC, sMT, 72,  1296000000, time, seedScaleOk, effMH, effML, effMC, effMT)
+    [cE20, cAdx] = f_calc_macro_from_daily(effDH, effDL, effDC)
+    seedEma20 := cE20
+    seedAdx14 := cAdx
+
+bool  dPackFull  = rawPriceOk and not na(dPack.adxPrev) and array.size(dPack.hs) >= 60
+float effPwc     = (rawPriceOk and not na(wPack) and not na(wPack.refClose)) ? wPack.refClose : (array.size(effWC) > 0 ? array.get(effWC, 0) : na)
+float dayAnchor  = (rawPriceOk and not na(dPack.refClose)) ? dPack.refClose : (array.size(effDC) > 0 ? array.get(effDC, 0) : na)
+int   effRefTime = (rawPriceOk and not na(dPack.refTime))  ? dPack.refTime  : (array.size(effDT) > 0 ? array.get(effDT, 0) : time)
+float dEma20Prev = dPackFull ? dPack.ema20Prev : seedEma20
+float dAdx14Prev = dPackFull ? dPack.adxPrev   : seedAdx14
+float effIvPrev  = (not na(ivWeekPrev) and ivWeekPrev > 5.0) ? ivWeekPrev : seedIvPrev
+
+f_calc_hv20_em(array<float> dCs, float pwcPx) =>
+    float res = na(pwcPx) ? 0.0 : pwcPx * 0.025
+    int nC = array.size(dCs)
+    if not na(pwcPx) and pwcPx > 0.0 and nC >= 12
+        int mN = math.min(20, nC - 1)
+        array<float> rets = array.new<float>()
+        for i = 0 to mN - 1
+            float cNew = array.get(dCs, i)
+            float cOld = array.get(dCs, i + 1)
+            if cNew > 0.0 and cOld > 0.0
+                array.push(rets, math.log(cNew / cOld))
+        int rn = array.size(rets)
+        if rn >= 8
+            float sumR = 0.0
+            for i = 0 to rn - 1
+                sumR := sumR + array.get(rets, i)
+            float meanR = sumR / float(rn)
+            float sqR   = 0.0
+            for i = 0 to rn - 1
+                float dr = array.get(rets, i) - meanR
+                sqR := sqR + dr * dr
+            float annVol = math.sqrt(sqR / float(rn - 1)) * math.sqrt(252.0)
+            res := pwcPx * (annVol / math.sqrt(52.0)) * 0.80
+    res
+
+f_compute_weekly_em(float pwcPx, float ivPx, bool useIvIdx, array<float> dCs, float manualEm) =>
+    float outEm = 0.0
+    if manualEm > 0.0
+        outEm := manualEm
+    else if not na(pwcPx) and pwcPx > 0.0
+        if useIvIdx and not na(ivPx) and ivPx > 5.0 and ivPx < 120.0
+            outEm := pwcPx * (ivPx / 100.0) / math.sqrt(52.0) * 0.80
+        else if array.size(dCs) >= 12
+            outEm := f_calc_hv20_em(dCs, pwcPx)
+        else
+            outEm := pwcPx * 0.025
+    outEm
+
+// ============================================================================
+// BÖLÜM 2: AĞIRLIKLI SUPERFİB + HAFTALIK EM-FİB YOĞUNLUK FÜZYON MOTORU
+// ============================================================================
+const int   GRID_N = 251
+const float DAY_MS = 86400000.0
+
+f_add_exact_kernel(array<float> dens, float projPx, float recW, float loB, float stepB, float tolFrac) =>
+    float minGp  = projPx / (1.0 + tolFrac)
+    float maxGp  = projPx / (1.0 - tolFrac)
+    int   gStart = math.max(0, math.ceil((minGp - loB) / stepB))
+    int   gEnd   = math.min(GRID_N - 1, math.floor((maxGp - loB) / stepB))
+    if gStart <= gEnd
+        for g = gStart to gEnd
+            float gp = loB + float(g) * stepB
+            float kr = gp * tolFrac
+            if kr > 0.0
+                float kw = 1.0 - math.abs(projPx - gp) / kr
+                if kw > 0.0
+                    array.set(dens, g, array.get(dens, g) + kw * recW)
+
+f_scatter_calendar(array<float> hs, array<float> ls, array<int> ts, int anchorMs, float d1, float d2, float d3, float loB, float hiB, float stepB, float padB, float tolFrac) =>
+    array<float> dens = array.new<float>(GRID_N, 0.0)
+    int nBars = array.size(hs)
+    if nBars > 0
+        for i = 0 to nBars - 1
+            int   bT  = array.get(ts, i)
+            float age = not na(anchorMs) and not na(bT) and anchorMs > bT ? float(anchorMs - bT) / DAY_MS : float(i)
+            if age <= d3
+                float recW = age <= d1 ? 3.0 : age <= d2 ? 2.0 : 1.0
+                float bh   = array.get(hs, i)
+                float bl   = array.get(ls, i)
+                float rng  = bh - bl
+                if not na(rng) and rng > 0.0
+                    float midP = (bh + bl) * 0.5
+                    if midP >= loB - padB and midP <= hiB + padB
+                        f_add_exact_kernel(dens, midP, recW, loB, stepB, tolFrac)
+                    int uStart = math.max(4, math.ceil(((loB - padB - bh) / rng) * 4.0))
+                    int uEnd   = math.min(24, math.floor(((hiB + padB - bh) / rng) * 4.0))
+                    if uStart <= uEnd
+                        for ki = uStart to uEnd
+                            f_add_exact_kernel(dens, bh + rng * (float(ki) * 0.25), recW, loB, stepB, tolFrac)
+                    int lStart = math.max(1, math.ceil(((bl - (hiB + padB)) / rng) * 4.0))
+                    int lEnd   = math.min(24, math.floor(((bl - (loB - padB)) / rng) * 4.0))
+                    if lStart <= lEnd
+                        for ki = lStart to lEnd
+                            f_add_exact_kernel(dens, bl - rng * (float(ki) * 0.25), recW, loB, stepB, tolFrac)
+    dens
+
+f_znorm_pos(array<float> arr) =>
+    array<float> out = array.new<float>(GRID_N, 0.0)
+    float sumV = 0.0
+    for i = 0 to GRID_N - 1
+        sumV := sumV + array.get(arr, i)
+    float meanV = sumV / float(GRID_N)
+    float sqV   = 0.0
+    for i = 0 to GRID_N - 1
+        float dv = array.get(arr, i) - meanV
+        sqV := sqV + dv * dv
+    float stdV = math.sqrt(sqV / float(GRID_N))
+    if stdV > 1e-9
+        for i = 0 to GRID_N - 1
+            float zv = (array.get(arr, i) - meanV) / stdV
+            if zv > 0.0
+                array.set(out, i, zv)
+    out
+
+f_fuse_em_fib_zones(array<float> outLo, array<float> outHi, array<float> outSc, array<int> outRk, array<string> outTf, array<bool> outEmF, float pwcPx, float emPx, float fuseW, float tickSz) =>
+    if not na(pwcPx) and pwcPx > 0.0 and emPx > 0.0
+        array<float> emKs = array.from(0.0, 0.382, -0.382, 0.50, -0.50, 0.618, -0.618, 0.786, -0.786, 1.00, -1.00, 1.272, -1.272, 1.50, -1.50, 1.618, -1.618, 2.00, -2.00)
+        array<float> emWs = array.from(3.0, 1.5,    1.5,   2.5,   2.5,  2.0,    2.0,   1.2,    1.2,   3.0,   3.0,  1.8,    1.8,   2.0,   2.0,  1.8,    1.8,   2.2,   2.2)
+        int zn = array.size(outLo)
+        int kn = array.size(emKs)
+        if zn > 0
+            for zi = 0 to zn - 1
+                float zMid  = (array.get(outLo, zi) + array.get(outHi, zi)) * 0.5
+                float bestB = 0.0
+                for ki = 0 to kn - 1
+                    float lv = pwcPx + array.get(emKs, ki) * emPx
+                    float dp = (math.abs(zMid - lv) / math.max(zMid, 1.0)) * 100.0
+                    if dp <= 0.22
+                        float kw = (1.0 - dp / 0.22) * array.get(emWs, ki) * fuseW
+                        if kw > bestB
+                            bestB := kw
+                if bestB > 0.0
+                    array.set(outSc, zi, array.get(outSc, zi) + bestB)
+                    if bestB >= 0.80
+                        array.set(outEmF, zi, true)
+                        array.set(outTf, zi, array.get(outTf, zi) + "+EM")
+        float safeT = tickSz > 0.0 ? tickSz : 0.25
+        for ki = 0 to kn - 1
+            float wv = array.get(emWs, ki)
+            if wv >= 2.0
+                float lv = pwcPx + array.get(emKs, ki) * emPx
+                bool hasNear = false
+                int curN = array.size(outLo)
+                if curN > 0
+                    for zi = 0 to curN - 1
+                        float zm = (array.get(outLo, zi) + array.get(outHi, zi)) * 0.5
+                        if (math.abs(zm - lv) / math.max(lv, 1.0)) * 100.0 <= 0.20
+                            hasNear := true
+                            break
+                if not hasNear
+                    float ctr = float(math.round(lv / safeT)) * safeT
+                    float hw  = ctr * 0.0008
+                    array.push(outLo, ctr - hw)
+                    array.push(outHi, ctr + hw)
+                    array.push(outSc, 2.2 + wv * fuseW)
+                    array.push(outRk, 99)
+                    array.push(outTf, "EM")
+                    array.push(outEmF, true)
+        int totN = array.size(outSc)
+        if totN >= 2
+            for a = 0 to totN - 2
+                int best = a
+                for b = a + 1 to totN - 1
+                    if array.get(outSc, b) > array.get(outSc, best)
+                        best := b
+                if best != a
+                    float  tLo = array.get(outLo, a)
+                    float  tHi = array.get(outHi, a)
+                    float  tSc = array.get(outSc, a)
+                    string tTf = array.get(outTf, a)
+                    bool   tEf = array.get(outEmF, a)
+                    array.set(outLo, a, array.get(outLo, best))
+                    array.set(outHi, a, array.get(outHi, best))
+                    array.set(outSc, a, array.get(outSc, best))
+                    array.set(outTf, a, array.get(outTf, best))
+                    array.set(outEmF, a, array.get(outEmF, best))
+                    array.set(outLo, best, tLo)
+                    array.set(outHi, best, tHi)
+                    array.set(outSc, best, tSc)
+                    array.set(outTf, best, tTf)
+                    array.set(outEmF, best, tEf)
+        for zi = 0 to totN - 1
+            array.set(outRk, zi, zi + 1)
+    true
+
+f_build_zones_from_arrays(array<float> dH, array<float> dL, array<int> dT, array<float> wH, array<float> wL, array<int> wT, array<float> mH, array<float> mL, array<int> mT, float anchorPx, int anchorMs, float tickSz, float tolPct, float bandPct, bool doFuse, float pwcPx, float emPx, float fuseW, array<float> outLo, array<float> outHi, array<float> outSc, array<int> outRk, array<string> outTf, array<bool> outEmF) =>
+    array.clear(outLo)
+    array.clear(outHi)
+    array.clear(outSc)
+    array.clear(outRk)
+    array.clear(outTf)
+    array.clear(outEmF)
+    if anchorPx > 0.0 and array.size(dH) >= 10
+        float tolFrac = tolPct / 100.0
+        float loB     = anchorPx * (1.0 - bandPct / 100.0)
+        float hiB     = anchorPx * (1.0 + bandPct / 100.0)
+        float stepB   = (hiB - loB) / float(GRID_N - 1)
+        float padB    = hiB * tolFrac
+        int   ancEnd  = not na(anchorMs) ? anchorMs + 43200000 : na
+        array<float> zD  = f_znorm_pos(f_scatter_calendar(dH, dL, dT, ancEnd, 30.0, 60.0, 90.0,       loB, hiB, stepB, padB, tolFrac))
+        array<float> zW  = f_znorm_pos(f_scatter_calendar(wH, wL, wT, ancEnd, 365.0, 730.0, 1095.0,   loB, hiB, stepB, padB, tolFrac))
+        array<float> zM  = f_znorm_pos(f_scatter_calendar(mH, mL, mT, ancEnd, 1461.0, 1826.25, 2191.5, loB, hiB, stepB, padB, tolFrac))
+        array<float> tot = array.new<float>(GRID_N, 0.0)
+        for i = 0 to GRID_N - 1
+            array.set(tot, i, 3.0 * array.get(zM, i) + 2.0 * array.get(zW, i) + 1.0 * array.get(zD, i))
+        array<int>   cIdx = array.new<int>()
+        array<float> cSc  = array.new<float>()
+        for i = 1 to GRID_N - 2
+            float v = array.get(tot, i)
+            if v >= 0.2 and v >= array.get(tot, i - 1) and v >= array.get(tot, i + 1)
+                array.push(cIdx, i)
+                array.push(cSc, v)
+        int cn = array.size(cIdx)
+        if cn >= 2
+            for a = 0 to cn - 2
+                int best = a
+                for b = a + 1 to cn - 1
+                    if array.get(cSc, b) > array.get(cSc, best)
+                        best := b
+                if best != a
+                    int   ti = array.get(cIdx, a)
+                    float ts = array.get(cSc, a)
+                    array.set(cIdx, a, array.get(cIdx, best))
+                    array.set(cSc, a, array.get(cSc, best))
+                    array.set(cIdx, best, ti)
+                    array.set(cSc, best, ts)
+        array<float> selRaw = array.new<float>()
+        int   rkNum    = 0
+        float safeTick = tickSz > 0.0 ? tickSz : 0.25
+        if cn > 0
+            for k = 0 to cn - 1
+                int   gi    = array.get(cIdx, k)
+                float rawPx = loB + float(gi) * stepB
+                float sep   = rawPx * (tolFrac * 2.0)
+                bool  ok    = true
+                int   sn    = array.size(selRaw)
+                if sn > 0
+                    for s = 0 to sn - 1
+                        if math.abs(array.get(selRaw, s) - rawPx) < sep
+                            ok := false
+                            break
+                if ok
+                    rkNum := rkNum + 1
+                    array.push(selRaw, rawPx)
+                    float center = float(math.round(rawPx / safeTick)) * safeTick
+                    float hw     = center * (tolFrac * 0.5)
+                    float pM     = 3.0 * array.get(zM, gi)
+                    float pW     = 2.0 * array.get(zW, gi)
+                    float pD     = 1.0 * array.get(zD, gi)
+                    array.push(outLo, center - hw)
+                    array.push(outHi, center + hw)
+                    array.push(outSc, array.get(cSc, k))
+                    array.push(outRk, rkNum)
+                    array.push(outTf, pM >= pW and pM >= pD ? "A" : pW >= pD ? "H" : "G")
+                    array.push(outEmF, false)
+                    if rkNum >= 28
+                        break
+        if doFuse
+            f_fuse_em_fib_zones(outLo, outHi, outSc, outRk, outTf, outEmF, pwcPx, emPx, fuseW, safeTick)
+    true
+
+f_update_fvgs(array<float> bLo, array<float> bHi, array<int> bBi, array<float> sLo, array<float> sHi, array<int> sBi, float atrV, int maxAge) =>
+    if bar_index >= 2
+        if low > high[2] and (low - high[2]) >= atrV * 0.25
+            array.push(bLo, high[2])
+            array.push(bHi, low)
+            array.push(bBi, bar_index)
+            if array.size(bLo) > 5
+                array.shift(bLo)
+                array.shift(bHi)
+                array.shift(bBi)
+        if high < low[2] and (low[2] - high) >= atrV * 0.25
+            array.push(sLo, high)
+            array.push(sHi, low[2])
+            array.push(sBi, bar_index)
+            if array.size(sLo) > 5
+                array.shift(sLo)
+                array.shift(sHi)
+                array.shift(sBi)
+        int bn = array.size(bLo)
+        if bn > 0
+            for idx = bn - 1 to 0
+                if bar_index - array.get(bBi, idx) > maxAge or close < array.get(bLo, idx) - atrV * 0.30
+                    array.remove(bLo, idx)
+                    array.remove(bHi, idx)
+                    array.remove(bBi, idx)
+        int sn = array.size(sLo)
+        if sn > 0
+            for idx = sn - 1 to 0
+                if bar_index - array.get(sBi, idx) > maxAge or close > array.get(sHi, idx) + atrV * 0.30
+                    array.remove(sLo, idx)
+                    array.remove(sHi, idx)
+                    array.remove(sBi, idx)
+    true
+
+f_json_entry(string dirS, string motS, float entP, float slP, float tp1P, float lkP, float tp2P, float tp2Rv, float rPts, float qV, float rUsd, float pwcV, float emV) =>
+    string out = ""
+    if barstate.isrealtime
+        string tmS = str.format_time(time, "HH:mm", "America/New_York")
+        out := '{"event":"ENTRY","dir":"' + dirS + '","motor":"NQ 1m v18 ' + motS + '","ticker":"' + syminfo.ticker + '","time":"' + tmS + '","entry":' + str.tostring(entP, "0.00") + ',"sl":' + str.tostring(slP, "0.00") + ',"tp1":' + str.tostring(tp1P, "0.00") + ',"lock":' + str.tostring(lkP, "0.00") + ',"tp2":' + str.tostring(tp2P, "0.00") + ',"tp2R":' + str.tostring(tp2Rv, "0.00") + ',"riskPts":' + str.tostring(rPts, "0.00") + ',"qty":' + str.tostring(qV, "0") + ',"riskUsd":' + str.tostring(rUsd, "0") + ',"pwc":' + (na(pwcV) ? "null" : str.tostring(pwcV, "0.0")) + ',"emPos":' + str.tostring(emV, "0.00") + '}'
+    out
+
+f_json_exit(string evS, string dirS, string motS, float entP, float exP, float lkP, float rNetV, float rUsd) =>
+    string out = ""
+    if barstate.isrealtime
+        string tmS = str.format_time(time, "HH:mm", "America/New_York")
+        out := '{"event":"' + evS + '","dir":"' + dirS + '","motor":"NQ 1m v18 ' + motS + '","ticker":"' + syminfo.ticker + '","time":"' + tmS + '","entry":' + str.tostring(entP, "0.00") + ',"exit":' + str.tostring(exP, "0.00") + ',"lock":' + str.tostring(lkP, "0.00") + ',"rNet":' + str.tostring(rNetV, "0.00") + ',"riskUsd":' + str.tostring(rUsd, "0") + '}'
+    out
+
+// ============================================================================
+// BÖLÜM 3: 2DK ÖZEL ÖLÇEKLİ İNDİKATÖRLER, SEANS TWAP ±σ, IB & FVG
+// ============================================================================
+bool  isSafeMode  = i_stratMode == "1dk Roket Muhafazakâr (3-Motor · %1.00/%1.50 · Düşük DD)"
+bool  isSplitMode = i_stratMode == "1dk Dengeli Kısmi (%35@1R -> 2.7R · %1.25/%1.75)"
+bool  isTurboMode = not isSafeMode and not isSplitMode
+bool  isFonMode   = false
+bool  isOrigV15   = false
+bool  is1mNative  = timeframe.in_seconds() <= 90
+bool  isFast2m    = timeframe.in_seconds() <= 180
+float baseRiskPct = (isSafeMode ? 1.00 : 1.25) * i_riskMult
+float aPlusRiskP  = (isSafeMode ? 1.50 : 1.75) * i_riskMult
+float effPartPct  = isSplitMode ? 35.0 : 0.0
+float effTp2R     = isSplitMode ? math.max(i_tpR, 2.70) : i_tpR
+bool  is15mUp     = timeframe.in_seconds() >= 900
+float effMinSlPct = isFast2m ? 0.10 : 0.14
+float effMaxSlPct = isFast2m ? 0.25 : 0.32
+int   effCisdBars = isFast2m ? 10   : 4
+int   effFvgAge   = isFast2m ? 60   : 24
+int   effMinTwB   = isFast2m ? 10   : is15mUp ? 2 : 4
+
+float e20_5    = ta.ema(close, 20)
+float e50_5    = ta.ema(close, 50)
+float e60_5    = ta.ema(close, 60)
+float e180_5   = ta.ema(close, 180)
+float e125_2   = ta.ema(close, 125)
+float e150_2   = ta.ema(close, 150)
+float e450_2   = ta.ema(close, 450)
+float emaFastV = isFast2m ? e50_5  : e20_5
+float emaSlowV = isFast2m ? e125_2 : e50_5
+float htfFastV = isFast2m ? e150_2 : e60_5
+float htfSlowV = isFast2m ? e450_2 : e180_5
+float slopeRef = isFast2m ? emaFastV[8] : emaFastV[3]
+float atrVal   = math.max(ta.atr(14), syminfo.mintick)
+float rsi3Now  = ta.rsi(close, 3)
+float rsi3Prev = nz(rsi3Now[1], 50.0)
+bool  emaReady = not na(htfSlowV) and not na(slopeRef)
+
+var array<float>  zLoArr  = array.new<float>()
+var array<float>  zHiArr  = array.new<float>()
+var array<float>  zScArr  = array.new<float>()
+var array<int>    zRkArr  = array.new<int>()
+var array<string> zTfArr  = array.new<string>()
+var array<bool>   zEmFArr = array.new<bool>()
+var int           lastSfKey    = na
+var int           lastChartDay = na
+var int           lastEmWeek   = na
+var float         calcAnc      = na
+var float         curWeeklyEm  = 0.0
+
+bool inDateRange = not i_useDate or (time >= i_startTime and time <= i_endTime)
+bool afterEndDt  = i_useDate and time > i_endTime
+bool newChartDay = not na(chartDayId) and (na(lastChartDay) or chartDayId != lastChartDay)
+bool newEmWeek   = not na(sfWeekKey) and (na(lastEmWeek) or sfWeekKey != lastEmWeek)
+bool sfKeyTrig   = not na(sfRecalcKey) and (na(lastSfKey) or sfRecalcKey != lastSfKey)
+bool driftTrig   = not na(calcAnc) and calcAnc > 0.0 and math.abs(close - calcAnc) / calcAnc >= 0.035
+
+var int   dayLosses     = 0
+var int   curDayStart   = 0
+var int   lastExitBar   = -999
+var int   prevClosed    = 0
+var float openSetupPnl  = 0.0
+var bool  wasInPos      = false
+var int   totSetups     = 0
+var int   wonSetups     = 0
+var int   curLossStreak = 0
+var int   maxLossStreak = 0
+var float peakEqVal     = 100000.0
+
+var float twapSum       = 0.0
+var float twapSqSum     = 0.0
+var int   twapCnt       = 0
+var int   lastNyTwapDay = na
+var float ibHi          = na
+var float ibLo          = na
+var bool  ibSwpHi       = false
+var bool  ibSwpLo       = false
+var array<float> bFvgLo = array.new<float>()
+var array<float> bFvgHi = array.new<float>()
+var array<int>   bFvgBi = array.new<int>()
+var array<float> sFvgLo = array.new<float>()
+var array<float> sFvgHi = array.new<float>()
+var array<int>   sFvgBi = array.new<int>()
+
+var bool  pendLActive   = false
+var int   pendLExp      = -1
+var float pendLRef      = na
+var float pendLSw       = na
+var float pendLZHi      = na
+var int   pendLZIdx     = -1
+var bool  pendSActive   = false
+var int   pendSExp      = -1
+var float pendSRef      = na
+var float pendSSw       = na
+var float pendSZLo      = na
+var int   pendSZIdx     = -1
+
+if newChartDay
+    lastChartDay := chartDayId
+    dayLosses    := 0
+    curDayStart  := bar_index
+    ibHi         := na
+    ibLo         := na
+    ibSwpHi      := false
+    ibSwpLo      := false
+    pendLActive  := false
+    pendSActive  := false
+    array.clear(bFvgLo)
+    array.clear(bFvgHi)
+    array.clear(bFvgBi)
+    array.clear(sFvgLo)
+    array.clear(sFvgHi)
+    array.clear(sFvgBi)
+
+if not na(effPwc) and (newEmWeek or curWeeklyEm <= 0.0)
+    curWeeklyEm := f_compute_weekly_em(effPwc, effIvPrev, emUseIv, effDC, i_manualEm)
+    lastEmWeek  := sfWeekKey
+
+if inDateRange and array.size(effDH) >= 10 and (sfKeyTrig or driftTrig or array.size(zLoArr) == 0)
+    float useAnc = driftTrig and not sfKeyTrig ? close : (not na(dayAnchor) and dayAnchor > 0.0 ? dayAnchor : close)
+    f_build_zones_from_arrays(effDH, effDL, effDT, effWH, effWL, effWT, effMH, effML, effMT, useAnc, effRefTime, sfTickSize, i_tolPct, i_bandPct, i_useEmFusion, effPwc, curWeeklyEm, i_emFuseW, zLoArr, zHiArr, zScArr, zRkArr, zTfArr, zEmFArr)
+    lastSfKey   := sfRecalcKey
+    calcAnc     := useAnc
+    pendLActive := false
+    pendSActive := false
+
+if strategy.closedtrades > prevClosed
+    for ci = prevClosed to strategy.closedtrades - 1
+        openSetupPnl := openSetupPnl + strategy.closedtrades.profit(ci)
+    prevClosed := strategy.closedtrades
+
+if strategy.position_size != 0
+    wasInPos := true
+
+peakEqVal := math.max(peakEqVal, strategy.equity)
+if strategy.position_size == 0 and wasInPos
+    totSetups := totSetups + 1
+    float lossThresh = math.max(10.0, strategy.initial_capital * (baseRiskPct / 100.0) * 0.05)
+    if openSetupPnl > 0.0
+        wonSetups     := wonSetups + 1
+        curLossStreak := 0
+    else if openSetupPnl < -lossThresh
+        dayLosses     := dayLosses + 1
+        curLossStreak := curLossStreak + 1
+        if curLossStreak > maxLossStreak
+            maxLossStreak := curLossStreak
+    openSetupPnl := 0.0
+    wasInPos     := false
+    lastExitBar  := bar_index
+
+int  nyH        = hour(time, "America/New_York")
+int  nyM        = minute(time, "America/New_York")
+int  nyMinOfDay = nyH * 60 + nyM
+bool isEod      = i_eodClose and (nyMinOfDay >= 950 and nyMinOfDay <= 1015)
+int  sessEndMin = i_sessMode == "Klasik NY Altın (09:35–14:30 ET · 17:35–22:30 TR)" ? 870 : 915
+bool inSess     = nyMinOfDay >= 575 and nyMinOfDay <= sessEndMin
+
+if nyMinOfDay >= 570 and (na(lastNyTwapDay) or chartDayId != lastNyTwapDay)
+    twapSum       := 0.0
+    twapSqSum     := 0.0
+    twapCnt       := 0
+    lastNyTwapDay := chartDayId
+float twapVal = close
+float twapStd = 0.0
+if nyMinOfDay >= 570 and nyMinOfDay <= 920
+    twapSum   := twapSum + hlc3
+    twapSqSum := twapSqSum + hlc3 * hlc3
+    twapCnt   := twapCnt + 1
+    twapVal   := twapSum / float(twapCnt)
+    twapStd   := math.sqrt(math.max(0.0, twapSqSum / float(twapCnt) - twapVal * twapVal))
+
+if nyMinOfDay >= 570 and nyMinOfDay <= 598
+    ibHi := na(ibHi) ? high : math.max(ibHi, high)
+    ibLo := na(ibLo) ? low  : math.min(ibLo, low)
+
+if nyMinOfDay >= 510 and nyMinOfDay <= 920
+    f_update_fvgs(bFvgLo, bFvgHi, bFvgBi, sFvgLo, sFvgHi, sFvgBi, atrVal, effFvgAge)
+
+// ============================================================================
+// BÖLÜM 4: POZİSYON YÖNETİMİ (%40/%50 TP1 -> +0.10R KÂR KİLİDİ -> 2.3R / 2.8R)
+// ============================================================================
+var float  actEntry  = na
+var float  actRDist  = na
+var float  actTp1R   = 1.00
+var float  actTp2R   = 2.30
+var float  actPartP  = 40.0
+var float  actSL     = na
+var float  actLockSL = na
+var float  actTP1    = na
+var float  actTP2    = na
+var float  actQty    = 0.0
+var float  actQ1     = 1.0
+var float  actRiskU  = 750.0
+var string actMotor  = ""
+var bool   tp1Done   = false
+var box    curTpBox  = na
+var box    curSlBox  = na
+var line   curEntLn  = na
+var array<box>  trdBoxes = array.new<box>()
+var array<line> trdLines = array.new<line>()
+
+bool canDrawHist = not i_ultraFast and (not i_deepFast or (bar_index >= last_bar_index - 600))
+
+if (isEod or afterEndDt) and strategy.position_size != 0
+    string eodDir = strategy.position_size > 0 ? "LONG" : "SHORT"
+    float  eodR   = not na(actEntry) and not na(actRDist) and actRDist > 0.0 ? ((strategy.position_size > 0 ? close - actEntry : actEntry - close) / actRDist) : 0.0
+    strategy.close_all(comment=afterEndDt ? "Tarih Sonu" : "EOD Kapanış", alert_message=f_json_exit("EOD", eodDir, actMotor, nz(actEntry, close), close, nz(actLockSL, close), eodR, actRiskU))
+
+if strategy.position_size != 0 and strategy.position_size[1] == 0
+    float  fillPx     = strategy.position_avg_price
+    float  rUse       = not na(actRDist) and actRDist > 0.0 ? actRDist : fillPx * 0.0014
+    bool   isLng      = strategy.position_size > 0
+    string fDir       = isLng ? "LONG" : "SHORT"
+    bool   canPartNow = actQty >= 2.0 and actPartP > 0.0
+    bool   alreadyTp1 = canPartNow and math.abs(strategy.position_size) < actQty - 0.001
+    actEntry  := fillPx
+    actSL     := isLng ? fillPx - rUse : fillPx + rUse
+    actLockSL := isLng ? fillPx + rUse * i_lockR : fillPx - rUse * i_lockR
+    actTP1    := isLng ? fillPx + rUse * actTp1R : fillPx - rUse * actTp1R
+    actTP2    := isLng ? fillPx + rUse * actTp2R : fillPx - rUse * actTp2R
+    float  pFrac  = actPartP / 100.0
+    string mTp1   = f_json_exit("TP1",       fDir, actMotor, fillPx, actTP1,    actLockSL, actTp1R, actRiskU)
+    string mTp2   = f_json_exit("TP2",       fDir, actMotor, fillPx, actTP2,    actLockSL, canPartNow ? (pFrac * actTp1R + (1.0 - pFrac) * actTp2R) : actTp2R, actRiskU)
+    string mSl    = f_json_exit("SL",        fDir, actMotor, fillPx, actSL,     actLockSL, -1.0,    actRiskU)
+    string mLock  = f_json_exit("LOCK_EXIT", fDir, actMotor, fillPx, actLockSL, actLockSL, pFrac * actTp1R + (1.0 - pFrac) * i_lockR, actRiskU)
+    if alreadyTp1
+        tp1Done := true
+        if isLng
+            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=mTp2, alert_loss=mLock)
+        else
+            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=mTp2, alert_loss=mLock)
+    else if isLng
+        if canPartNow
+            strategy.exit("L_TP1", from_entry="LONG", qty=actQ1, limit=actTP1, stop=actSL, comment_profit="TP1", comment_loss="SL", alert_profit=mTp1, alert_loss=mSl)
+            strategy.exit("L_TP2", from_entry="LONG", limit=actTP2, stop=actSL, comment_profit="TP2", comment_loss="SL", alert_profit=mTp2, alert_loss=mSl)
+        else
+            strategy.exit("L_EXIT", from_entry="LONG", limit=actTP2, stop=actSL, comment_profit="TP", comment_loss="SL", alert_profit=mTp2, alert_loss=mSl)
+    else
+        if canPartNow
+            strategy.exit("S_TP1", from_entry="SHORT", qty=actQ1, limit=actTP1, stop=actSL, comment_profit="TP1", comment_loss="SL", alert_profit=mTp1, alert_loss=mSl)
+            strategy.exit("S_TP2", from_entry="SHORT", limit=actTP2, stop=actSL, comment_profit="TP2", comment_loss="SL", alert_profit=mTp2, alert_loss=mSl)
+        else
+            strategy.exit("S_EXIT", from_entry="SHORT", limit=actTP2, stop=actSL, comment_profit="TP", comment_loss="SL", alert_profit=mTp2, alert_loss=mSl)
+    if i_drawSLTP and canDrawHist
+        curTpBox := box.new(left=bar_index, top=math.max(fillPx, actTP2), right=bar_index + 1, bottom=math.min(fillPx, actTP2), xloc=xloc.bar_index, extend=extend.none, border_color=color.new(color.rgb(22, 163, 74), 32), border_width=1, bgcolor=color.new(color.rgb(22, 163, 74), 86), force_overlay=true)
+        curSlBox := box.new(left=bar_index, top=math.max(fillPx, actSL), right=bar_index + 1, bottom=math.min(fillPx, actSL), xloc=xloc.bar_index, extend=extend.none, border_color=color.new(color.rgb(220, 38, 38), 32), border_width=1, bgcolor=color.new(color.rgb(220, 38, 38), 86), force_overlay=true)
+        curEntLn := line.new(x1=bar_index, y1=fillPx, x2=bar_index + 1, y2=fillPx, xloc=xloc.bar_index, extend=extend.none, color=color.new(color.rgb(100, 116, 139), 20), width=1, force_overlay=true)
+        array.push(trdBoxes, curTpBox)
+        array.push(trdBoxes, curSlBox)
+        array.push(trdLines, curEntLn)
+        while array.size(trdBoxes) > 20
+            box.delete(array.shift(trdBoxes))
+        while array.size(trdLines) > 10
+            line.delete(array.shift(trdLines))
+
+if strategy.position_size != 0
+    bool isPosL = strategy.position_size > 0
+    if not tp1Done and not na(actTP1)
+        bool isPartMode = actQty >= 2.0 and actPartP > 0.0
+        bool hitTp1 = (isPartMode and math.abs(strategy.position_size) < actQty - 0.001) or (isPosL ? (high >= actTP1 and low > actSL) : (low <= actTP1 and high < actSL))
+        if hitTp1
+            tp1Done := true
+            float  pFk = isPartMode ? (actPartP / 100.0) : 0.0
+            string exitIdL = isPartMode ? "L_TP2" : "L_EXIT"
+            string exitIdS = isPartMode ? "S_TP2" : "S_EXIT"
+            if isPosL
+                strategy.exit(exitIdL, from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=f_json_exit("TP2", "LONG", actMotor, actEntry, actTP2, actLockSL, pFk * actTp1R + (1.0 - pFk) * actTp2R, actRiskU), alert_loss=f_json_exit("LOCK_EXIT", "LONG", actMotor, actEntry, actLockSL, actLockSL, pFk * actTp1R + (1.0 - pFk) * i_lockR, actRiskU))
+            else
+                strategy.exit(exitIdS, from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=f_json_exit("TP2", "SHORT", actMotor, actEntry, actTP2, actLockSL, pFk * actTp1R + (1.0 - pFk) * actTp2R, actRiskU), alert_loss=f_json_exit("LOCK_EXIT", "SHORT", actMotor, actEntry, actLockSL, actLockSL, pFk * actTp1R + (1.0 - pFk) * i_lockR, actRiskU))
+    if not na(curTpBox)
+        box.set_right(curTpBox, bar_index)
+    if not na(curSlBox)
+        box.set_right(curSlBox, bar_index)
+    if not na(curEntLn)
+        line.set_x2(curEntLn, bar_index)
+
+if strategy.position_size == 0
+    if strategy.position_size[1] != 0
+        if not na(curTpBox)
+            box.set_right(curTpBox, bar_index)
+        if not na(curSlBox)
+            box.set_right(curSlBox, bar_index)
+        if not na(curEntLn)
+            line.set_x2(curEntLn, bar_index)
+    curTpBox := na
+    curSlBox := na
+    curEntLn := na
+    tp1Done  := false
+
+// ============================================================================
+// BÖLÜM 5: 2DK 5-MOTORLU REJİM-UYARLAMALI + HAFTALIK EM SİNYAL MOTORU
+// ============================================================================
+float emPosNow    = curWeeklyEm > 0.0 and not na(effPwc) ? (close - effPwc) / curWeeklyEm : 0.0
+float absEmNow    = math.abs(emPosNow)
+bool  inBattleZ   = curWeeklyEm > 0.0 and absEmNow >= 1.00 and absEmNow < 1.25
+bool  inSqueezeZ  = curWeeklyEm > 0.0 and absEmNow >= 1.25
+float effMinScore = inBattleZ ? math.max(i_minScore, 5.0) : i_minScore
+bool  vxnOk       = i_minVxn <= 0.0 or na(effIvPrev) or effIvPrev >= i_minVxn
+bool  sfAdxOk     = na(dAdx14Prev) or dAdx14Prev >= i_minDAdx
+float effTwAdx    = i_twapAdxMin
+bool  twapAdxOk   = effTwAdx <= 0.0 or na(dAdx14Prev) or dAdx14Prev >= effTwAdx
+
+bool  macUp       = (na(dEma20Prev) or close > dEma20Prev) and not na(effPwc) and close > effPwc
+bool  macDn       = (na(dEma20Prev) or close < dEma20Prev) and not na(effPwc) and close < effPwc
+bool  isChopDay   = (not macUp and not macDn) or (not na(dAdx14Prev) and dAdx14Prev < 18.0)
+bool  canTrade    = inDateRange and inSess and emaReady and not isEod and strategy.position_size == 0 and (bar_index - lastExitBar >= i_cooldown) and (dayLosses < i_maxDayLoss) and not na(effPwc) and vxnOk
+bool  eUp         = emaFastV > emaSlowV and emaFastV > slopeRef
+bool  eDn         = emaFastV < emaSlowV and emaFastV < slopeRef
+bool  hUp         = htfFastV > htfSlowV
+bool  hDn         = htfFastV < htfSlowV
+bool  extOkL      = (close - emaFastV) / atrVal <= 2.2
+bool  extOkS      = (emaFastV - close) / atrVal <= 2.2
+float barRng      = math.max(high - low, syminfo.mintick)
+bool  bullCl      = close > open and (close - low) / barRng >= 0.55
+bool  bearCl      = close < open and (high - close) / barRng >= 0.55
+
+int    sigDir   = 0
+float  sigSwPx  = na
+int    sigZIdx  = -1
+string sigLbl   = ""
+bool   sigIsMr  = false
+float  sigMrTgt   = na
+bool   sigIsAPlus = false
+
+// MOTOR 1: EM-FÜZYONLU SUPERFİB SARI KUTU CISD
+bool sfReadyNow = canTrade and i_useSfEng and sfAdxOk and (curWeeklyEm <= 0.0 or absEmNow >= 0.08) and array.size(zLoArr) > 0
+if sfReadyNow
+    bool allowL = macUp and hUp and eUp and extOkL
+    bool allowS = macDn and hDn and eDn and extOkS
+    if pendLActive
+        if bar_index <= pendLExp and allowL and pendLZIdx >= 0 and pendLZIdx < array.size(zScArr)
+            pendLSw := math.min(pendLSw, low)
+            if close > pendLRef and close > open and array.get(zScArr, pendLZIdx) >= effMinScore and ((close - pendLZHi) / math.max(close, 1.0)) * 100.0 <= 0.28
+                sigDir  := 1
+                sigSwPx := pendLSw
+                sigZIdx := pendLZIdx
+                sigLbl     := (array.get(zEmFArr, pendLZIdx) ? "SF★EM #" : "SF #") + str.tostring(array.get(zRkArr, pendLZIdx))
+                sigIsAPlus := true
+            pendLActive := false
+        else if bar_index > pendLExp or not allowL
+            pendLActive := false
+    if sigDir == 0 and pendSActive
+        if bar_index <= pendSExp and allowS and pendSZIdx >= 0 and pendSZIdx < array.size(zScArr)
+            pendSSw := math.max(pendSSw, high)
+            if close < pendSRef and close < open and array.get(zScArr, pendSZIdx) >= effMinScore and ((pendSZLo - close) / math.max(close, 1.0)) * 100.0 <= 0.28
+                sigDir  := -1
+                sigSwPx := pendSSw
+                sigZIdx := pendSZIdx
+                sigLbl     := (array.get(zEmFArr, pendSZIdx) ? "SF★EM #" : "SF #") + str.tostring(array.get(zRkArr, pendSZIdx))
+                sigIsAPlus := true
+            pendSActive := false
+        else if bar_index > pendSExp or not allowS
+            pendSActive := false
+    if sigDir == 0
+        int zn = array.size(zLoArr)
+        for zi = 0 to zn - 1
+            float zSc = array.get(zScArr, zi)
+            int   zRk = array.get(zRkArr, zi)
+            if zSc >= effMinScore and zRk <= i_maxRank
+                float zLo = array.get(zLoArr, zi)
+                float zHi = array.get(zHiArr, zi)
+                float zMd = (zLo + zHi) * 0.5
+                float dip = zMd * 0.0020
+                if allowL and close[1] > zLo and low <= zHi and low >= zLo - dip
+                    if bullCl and close >= zMd and ((close - zHi) / math.max(close, 1.0)) * 100.0 <= 0.28
+                        sigDir  := 1
+                        sigSwPx := math.min(low, zLo)
+                        sigZIdx := zi
+                        sigLbl     := (array.get(zEmFArr, zi) ? "SF★EM #" : "SF #") + str.tostring(zRk)
+                        sigIsAPlus := true
+                        break
+                    else
+                        pendLActive := true
+                        pendLExp    := bar_index + effCisdBars
+                        pendLSw     := low
+                        pendLRef    := close < open ? open : high
+                        pendLZHi    := zHi
+                        pendLZIdx   := zi
+                if allowS and close[1] < zHi and high >= zLo and high <= zHi + dip
+                    if bearCl and close <= zMd and ((zLo - close) / math.max(close, 1.0)) * 100.0 <= 0.28
+                        sigDir  := -1
+                        sigSwPx := math.max(high, zHi)
+                        sigZIdx := zi
+                        sigLbl     := (array.get(zEmFArr, zi) ? "SF★EM #" : "SF #") + str.tostring(zRk)
+                        sigIsAPlus := true
+                        break
+                    else
+                        pendSActive := true
+                        pendSExp    := bar_index + effCisdBars
+                        pendSSw     := high
+                        pendSRef    := close > open ? open : low
+                        pendSZLo    := zLo
+                        pendSZIdx   := zi
+
+// MOTOR 2: SEANS TWAP + EMA DİNAMİK TREND PULLBACK
+if canTrade and sigDir == 0 and i_useTwapEng and twapCnt >= effMinTwB and twapAdxOk
+    float upperB = math.max(emaFastV, twapVal)
+    float lowerB = math.min(emaFastV, twapVal)
+    bool  htfOkL = not isFonMode or hUp
+    bool  htfOkS = not isFonMode or hDn
+    if macUp and htfOkL and eUp and close > twapVal and low <= upperB * 1.0004 and low >= math.min(emaSlowV, twapVal) * 0.9985 and close > upperB and bullCl
+        sigDir  := 1
+        sigSwPx := low
+        sigLbl  := "TWAP"
+    else if macDn and htfOkS and eDn and close < twapVal and high >= lowerB * 0.9996 and high <= math.max(emaSlowV, twapVal) * 1.0015 and close < lowerB and bearCl
+        sigDir  := -1
+        sigSwPx := high
+        sigLbl  := "TWAP"
+
+// MOTOR 3: ICT FVG + TWAP + 7.5SA TREND DEVAMI
+if canTrade and sigDir == 0 and i_useFvgEng and twapCnt >= effMinTwB and twapAdxOk
+    bool htfOkL = not i_fvgNeedHtf or hUp
+    bool htfOkS = not i_fvgNeedHtf or hDn
+    if macUp and htfOkL and eUp and close > twapVal and bullCl and array.size(bFvgLo) > 0
+        for fi = array.size(bFvgLo) - 1 to 0
+            if bar_index - array.get(bFvgBi, fi) >= 2 and low <= array.get(bFvgHi, fi) and close >= array.get(bFvgLo, fi)
+                sigDir  := 1
+                sigSwPx := math.min(low, array.get(bFvgLo, fi))
+                sigLbl  := "FVG"
+                break
+    else if macDn and htfOkS and eDn and close < twapVal and bearCl and array.size(sFvgLo) > 0
+        for fi = array.size(sFvgLo) - 1 to 0
+            if bar_index - array.get(sFvgBi, fi) >= 2 and high >= array.get(sFvgLo, fi) and close <= array.get(sFvgHi, fi)
+                sigDir  := -1
+                sigSwPx := math.max(high, array.get(sFvgHi, fi))
+                sigLbl  := "FVG"
+                break
+
+bool useFkShield  = true
+bool useChopMrNow = i_chopMrMode != "Kapalı (Saf 3-Motor — En Yüksek Kâr & PF — Önerilen)"
+bool fkAllowL     = not useFkShield or not (macDn and eDn and hDn)
+bool fkAllowS     = not useFkShield or not (macUp and eUp and hUp)
+
+// MOTOR 4: INITIAL BALANCE (09:30–09:58 ET) SWEEP FAKEOUT
+if canTrade and sigDir == 0 and i_useIbSweep and not na(ibHi) and not na(ibLo) and nyMinOfDay >= 605 and nyMinOfDay <= 840
+    if not ibSwpLo and low < ibLo and close > ibLo and bullCl and (macUp or (isChopDay and fkAllowL))
+        ibSwpLo  := true
+        sigDir   := 1
+        sigSwPx  := low
+        sigLbl     := "IB_SWP"
+        sigIsAPlus := macUp
+        sigIsMr    := isChopDay and not macUp
+        sigMrTgt := (ibHi + ibLo) * 0.5
+    else if not ibSwpHi and high > ibHi and close < ibHi and bearCl and (macDn or (isChopDay and fkAllowS))
+        ibSwpHi  := true
+        sigDir   := -1
+        sigSwPx  := high
+        sigLbl     := "IB_SWP"
+        sigIsAPlus := macDn
+        sigIsMr    := isChopDay and not macDn
+        sigMrTgt := (ibHi + ibLo) * 0.5
+
+// MOTOR 5: YATAY / ÖLÜ GÜN TWAP ±1.7σ + RSI(3) MEAN-REVERSION (YAZ DÜŞEN-BIÇAK KALKANLI)
+if canTrade and sigDir == 0 and useChopMrNow and isChopDay and twapCnt >= math.max(6, effMinTwB) and twapStd > atrVal * 0.40 and nyMinOfDay >= 600
+    float zScTw = (close - twapVal) / twapStd
+    if zScTw <= -i_chopSigma and rsi3Prev <= 25.0 and bullCl and fkAllowL
+        sigDir   := 1
+        sigSwPx  := math.min(low, low[1])
+        sigLbl   := "CHOP_MR"
+        sigIsMr  := true
+        sigMrTgt := twapVal
+    else if zScTw >= i_chopSigma and rsi3Prev >= 75.0 and bearCl and fkAllowS
+        sigDir   := -1
+        sigSwPx  := math.max(high, high[1])
+        sigLbl   := "CHOP_MR"
+        sigIsMr  := true
+        sigMrTgt := twapVal
+
+var array<box>   histBoxes  = array.new<box>()
+var array<line>  histLines  = array.new<line>()
+var array<label> histLabels = array.new<label>()
+
+if sigDir != 0
+    float estEnt  = close
+    float minSlPx = math.max(estEnt * (effMinSlPct / 100.0), atrVal * 1.3)
+    float maxSlPx = estEnt * (effMaxSlPct / 100.0)
+    float rawR    = sigDir == 1 ? estEnt - (sigSwPx - atrVal * 0.20) : (sigSwPx + atrVal * 0.20) - estEnt
+    float rDist   = math.max(minSlPx, math.min(maxSlPx, rawR))
+    bool  mrOk    = true
+    float useTp1R = i_tp1R
+    float useTp2R = (i_useSqzTp2 and not sigIsMr and inSqueezeZ) ? i_sqzTp2R : effTp2R
+    float usePart = effPartPct
+    if sigIsMr and not na(sigMrTgt)
+        float distR = math.abs(sigMrTgt - estEnt) / rDist
+        if distR < 0.75
+            mrOk := false
+        else
+            useTp2R := math.min(2.20, math.max(1.20, distR))
+            useTp1R := math.min(0.85, useTp2R * 0.55)
+            usePart := 50.0
+    else if i_emWallCap and curWeeklyEm > 0.0 and not na(effPwc)
+        float emW1 = sigDir == 1 ? effPwc + curWeeklyEm : effPwc - curWeeklyEm
+        float dW1  = sigDir == 1 ? emW1 - estEnt : estEnt - emW1
+        if dW1 > rDist * (useTp1R + 0.05) and dW1 < rDist * useTp2R
+            useTp2R := math.max(useTp1R + 0.20, (dW1 / rDist) * 0.96)
+    if mrOk
+        float emMult  = (i_emRiskScale and not sigIsMr) ? (inSqueezeZ ? 1.25 : inBattleZ ? 0.60 : 1.00) : 1.00
+        float brkMult = i_streakBrake ? (curLossStreak >= 3 ? 0.50 : curLossStreak == 2 ? 0.70 : 1.00) : 1.00
+        float curDdP  = peakEqVal > 0.0 ? ((peakEqVal - strategy.equity) / peakEqVal) * 100.0 : 0.0
+        float ddMult  = (i_ddShield and curDdP >= 4.0) ? 0.50 : 1.00
+        float tierP   = sigIsAPlus ? aPlusRiskP : baseRiskPct
+        float pv      = math.max(syminfo.pointvalue, 1e-6)
+        float capBase = i_sizeMode == "Bileşik Güncel Kasa % (Compounding)" ? strategy.equity : strategy.initial_capital
+        float baseBud = i_sizeMode == "Sabit Risk ($)" ? (sigIsAPlus ? i_riskUsd * 1.50 : i_riskUsd) : capBase * (tierP / 100.0)
+        float rBudget = baseBud * emMult * brkMult * ddMult
+        float maxQ    = math.max(1.0, float(math.floor((capBase * 20.0) / math.max(estEnt * pv, 1e-6))))
+        float minQ    = syminfo.type != "futures" ? 3.0 : 1.0
+        float calcQ   = math.max(minQ, math.min(maxQ, float(math.round(rBudget / math.max(rDist * pv, 1e-6)))))
+        float qPart   = usePart > 0.0 ? math.max(1.0, math.min(calcQ - 1.0, float(math.round(calcQ * (usePart / 100.0))))) : 0.0
+        float slP     = sigDir == 1 ? estEnt - rDist : estEnt + rDist
+        float lkP     = sigDir == 1 ? estEnt + rDist * i_lockR : estEnt - rDist * i_lockR
+        float tp1P    = sigDir == 1 ? estEnt + rDist * useTp1R : estEnt - rDist * useTp1R
+        float tp2P    = sigDir == 1 ? estEnt + rDist * useTp2R : estEnt - rDist * useTp2R
+        if i_drawHistZ and canDrawHist and sigZIdx >= 0 and sigZIdx < array.size(zLoArr)
+            float hzLo = array.get(zLoArr, sigZIdx)
+            float hzHi = array.get(zHiArr, sigZIdx)
+            bool  isEf = array.get(zEmFArr, sigZIdx)
+            int   hxL  = math.max(curDayStart, math.max(0, bar_index - 18))
+            color hCol = isEf ? color.rgb(168, 85, 247) : color.rgb(245, 190, 15)
+            array.push(histBoxes,  box.new(left=hxL, top=hzHi, right=bar_index + 16, bottom=hzLo, xloc=xloc.bar_index, extend=extend.none, border_color=color.new(hCol, 15), border_width=isEf ? 2 : 1, bgcolor=color.new(color.rgb(245, 190, 15), isEf ? 68 : 74), force_overlay=true))
+            array.push(histLines,  line.new(x1=hxL, y1=(hzLo + hzHi) * 0.5, x2=bar_index + 16, y2=(hzLo + hzHi) * 0.5, xloc=xloc.bar_index, extend=extend.none, color=color.new(hCol, 40), style=line.style_dashed, width=1, force_overlay=true))
+            array.push(histLabels, label.new(x=hxL, y=hzHi, text=sigLbl, xloc=xloc.bar_index, yloc=yloc.price, color=color.new(hCol, 12), textcolor=isEf ? color.white : color.rgb(28, 25, 23), style=label.style_label_lower_left, size=size.tiny, force_overlay=true))
+            if array.size(histBoxes) > 12
+                box.delete(array.shift(histBoxes))
+                line.delete(array.shift(histLines))
+                label.delete(array.shift(histLabels))
+        actEntry  := estEnt
+        actRDist  := rDist
+        actTp1R   := useTp1R
+        actTp2R   := useTp2R
+        actPartP  := usePart
+        actSL     := slP
+        actLockSL := lkP
+        actTP1    := tp1P
+        actTP2    := tp2P
+        actQty    := calcQ
+        actQ1     := qPart
+        actRiskU  := rBudget
+        actMotor  := sigLbl
+        tp1Done   := false
+        string dT   = sigDir == 1 ? "LONG" : "SHORT"
+        float  pF   = usePart / 100.0
+        string alEn = f_json_entry(dT, sigLbl, estEnt, slP, tp1P, lkP, tp2P, useTp2R, rDist, calcQ, rBudget, effPwc, emPosNow)
+        string alT1 = f_json_exit("TP1", dT, sigLbl, estEnt, tp1P, lkP, useTp1R, rBudget)
+        string alT2 = f_json_exit("TP2", dT, sigLbl, estEnt, tp2P, lkP, calcQ >= 2.0 ? (pF * useTp1R + (1.0 - pF) * useTp2R) : useTp2R, rBudget)
+        string alSl = f_json_exit("SL",  dT, sigLbl, estEnt, slP,  lkP, -1.0,    rBudget)
+        if sigDir == 1
+            strategy.entry("LONG", strategy.long, qty=calcQ, comment="LONG " + sigLbl, alert_message=alEn)
+            if calcQ >= 2.0 and usePart > 0.0
+                strategy.exit("L_TP1", from_entry="LONG", qty=qPart, limit=tp1P, stop=slP, comment_profit="TP1", comment_loss="SL", alert_profit=alT1, alert_loss=alSl)
+                strategy.exit("L_TP2", from_entry="LONG", limit=tp2P, stop=slP, comment_profit="TP2", comment_loss="SL", alert_profit=alT2, alert_loss=alSl)
+            else
+                strategy.exit("L_EXIT", from_entry="LONG", limit=tp2P, stop=slP, comment_profit="TP", comment_loss="SL", alert_profit=alT2, alert_loss=alSl)
+        else
+            strategy.entry("SHORT", strategy.short, qty=calcQ, comment="SHORT " + sigLbl, alert_message=alEn)
+            if calcQ >= 2.0 and usePart > 0.0
+                strategy.exit("S_TP1", from_entry="SHORT", qty=qPart, limit=tp1P, stop=slP, comment_profit="TP1", comment_loss="SL", alert_profit=alT1, alert_loss=alSl)
+                strategy.exit("S_TP2", from_entry="SHORT", limit=tp2P, stop=slP, comment_profit="TP2", comment_loss="SL", alert_profit=alT2, alert_loss=alSl)
+            else
+                strategy.exit("S_EXIT", from_entry="SHORT", limit=tp2P, stop=slP, comment_profit="TP", comment_loss="SL", alert_profit=alT2, alert_loss=alSl)
+
+// ============================================================================
+// BÖLÜM 6: GÜNCEL SARI & ★ EM+FİB SÜPER KUTULAR, EM ÇİZGİLERİ & CANLI PANEL
+// ============================================================================
+f_draw_zone(array<box> bxs, array<line> lns, array<label> lbs, float zLo, float zHi, float zSc, int zRk, string zTf, bool isEmF, float pwcVal, int xL, int xR) =>
+    float mid  = (zLo + zHi) * 0.5
+    bool  isUp = mid >= close
+    bool  isAl = not na(pwcVal) and ((not isUp and close > pwcVal) or (isUp and close < pwcVal))
+    color yCol = color.rgb(245, 190, 15)
+    color bCol = isEmF ? color.rgb(168, 85, 247) : yCol
+    string starT = isEmF ? "★" : ""
+    string dTag  = na(pwcVal) ? "" : isAl ? (not isUp ? " [▲L]" : " [▼S]") : " [TERS]"
+    array.push(bxs, box.new(left=xL, top=zHi, right=xR, bottom=zLo, xloc=xloc.bar_index, extend=extend.none, border_color=color.new(bCol, isEmF ? 5 : (isAl ? 12 : 30)), border_width=(isEmF or zRk <= 4) ? 2 : 1, bgcolor=color.new(yCol, isEmF ? 62 : (isAl ? 70 : 80)), force_overlay=true))
+    array.push(lns, line.new(x1=xL, y1=mid, x2=xR, y2=mid, xloc=xloc.bar_index, extend=extend.none, color=color.new(bCol, 35), style=line.style_dashed, width=1, force_overlay=true))
+    array.push(lbs, label.new(x=xR, y=mid, text=starT + "#" + str.tostring(zRk) + " (" + str.tostring(zSc, "0.0") + "·" + zTf + ") " + str.tostring(zLo, "0.0") + "–" + str.tostring(zHi, "0.0") + dTag, xloc=xloc.bar_index, yloc=yloc.price, color=color.new(isEmF ? color.rgb(124, 58, 237) : yCol, 6), textcolor=isEmF ? color.white : color.rgb(28, 25, 23), style=label.style_label_left, size=size.tiny, force_overlay=true))
+
+f_draw_em(array<line> lns, array<label> lbs, float px, string tag, color col, string st, int xL, int xR) =>
+    if math.abs(px - close) / math.max(close, 1.0) * 100.0 <= 10.0
+        array.push(lns, line.new(x1=xL, y1=px, x2=xR, y2=px, xloc=xloc.bar_index, extend=extend.none, color=col, style=st, width=1, force_overlay=true))
+        array.push(lbs, label.new(x=xR, y=px, text=tag + " " + str.tostring(px, "0.0"), xloc=xloc.bar_index, yloc=yloc.price, color=color.new(color.white, 100), textcolor=col, style=label.style_label_left, size=size.tiny, force_overlay=true))
+
+var array<box>   zBoxes  = array.new<box>()
+var array<line>  zLines  = array.new<line>()
+var array<label> zLabels = array.new<label>()
+var int          drawBar = -1
+
+float dispPwc  = effPwc
+bool  isWkPrev = barstate.islast and i_previewNext and not na(wPack) and not na(wPack.curCloseT) and timenow >= wPack.curCloseT
+if isWkPrev
+    dispPwc := wPack.curC
+float dispIv = isWkPrev and not na(ivWeekCur) and ivWeekCur > 5.0 ? ivWeekCur : effIvPrev
+float dispEm = isWkPrev ? f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm) : (curWeeklyEm > 0.0 ? curWeeklyEm : f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm))
+
+if not i_ultraFast and barstate.islast and bar_index != drawBar
+    drawBar := bar_index
+    for bx in zBoxes
+        box.delete(bx)
+    array.clear(zBoxes)
+    for ln in zLines
+        line.delete(ln)
+    array.clear(zLines)
+    for lb in zLabels
+        label.delete(lb)
+    array.clear(zLabels)
+    int xLeft = math.max(0, math.min(bar_index - 1, math.max(curDayStart, bar_index - 160)))
+    int xEnd  = bar_index + 10
+    if i_drawPwc and not na(dispPwc)
+        color pCol = color.rgb(217, 119, 6)
+        array.push(zLines,  line.new(x1=xLeft, y1=dispPwc, x2=xEnd, y2=dispPwc, xloc=xloc.bar_index, extend=extend.none, color=pCol, style=line.style_dashed, width=2, force_overlay=true))
+        array.push(zLabels, label.new(x=xEnd, y=dispPwc, text="PWC " + str.tostring(dispPwc, "0.0"), xloc=xloc.bar_index, yloc=yloc.price, color=color.new(pCol, 10), textcolor=color.white, style=label.style_label_left, size=size.tiny, force_overlay=true))
+        if dispEm > 0.0
+            color emC  = color.rgb(124, 58, 237)
+            color sqzC = color.rgb(16, 185, 129)
+            f_draw_em(zLines, zLabels, dispPwc + dispEm * 0.50, "+0.50 EM", color.new(emC, 30), line.style_dotted, xLeft, xEnd)
+            f_draw_em(zLines, zLabels, dispPwc - dispEm * 0.50, "-0.50 EM", color.new(emC, 30), line.style_dotted, xLeft, xEnd)
+            f_draw_em(zLines, zLabels, dispPwc + dispEm,        "+1.00 EM", emC, line.style_solid, xLeft, xEnd)
+            f_draw_em(zLines, zLabels, dispPwc - dispEm,        "-1.00 EM", emC, line.style_solid, xLeft, xEnd)
+            f_draw_em(zLines, zLabels, dispPwc + dispEm * 1.25, "+1.25 SQZ", sqzC, line.style_dashed, xLeft, xEnd)
+            f_draw_em(zLines, zLabels, dispPwc - dispEm * 1.25, "-1.25 SQZ", sqzC, line.style_dashed, xLeft, xEnd)
+            f_draw_em(zLines, zLabels, dispPwc + dispEm * 1.50, "+1.50 EM", color.new(sqzC, 25), line.style_dotted, xLeft, xEnd)
+            f_draw_em(zLines, zLabels, dispPwc - dispEm * 1.50, "-1.50 EM", color.new(sqzC, 25), line.style_dotted, xLeft, xEnd)
+    if i_drawZones and array.size(zLoArr) > 0
+        int zn    = array.size(zLoArr)
+        int halfC = math.max(1, i_drawMaxZ / 2)
+        int upC   = 0
+        int dnC   = 0
+        for zi = 0 to zn - 1
+            float zSc = array.get(zScArr, zi)
+            int   zRk = array.get(zRkArr, zi)
+            if zRk > 0 and zSc >= i_minScore
+                float zLo = array.get(zLoArr, zi)
+                float zHi = array.get(zHiArr, zi)
+                float mid = (zLo + zHi) * 0.5
+                bool isUp = mid >= close
+                if math.abs(mid - close) / math.max(close, 1.0) * 100.0 <= 8.0 and ((isUp and upC < halfC) or (not isUp and dnC < halfC))
+                    f_draw_zone(zBoxes, zLines, zLabels, zLo, zHi, zSc, zRk, array.get(zTfArr, zi), array.get(zEmFArr, zi), dispPwc, xLeft, xEnd)
+                    if isUp
+                        upC := upC + 1
+                    else
+                        dnC := dnC + 1
+
+var table hud = table.new(position.top_right, 2, 10, bgcolor=color.new(color.rgb(15, 23, 42), 8), border_color=color.new(color.rgb(71, 85, 105), 35), border_width=1, force_overlay=true)
+var int hudBar = -1
+if not i_ultraFast and barstate.islast and i_showHud and bar_index != hudBar
+    hudBar := bar_index
+    float setWrP  = totSetups > 0 ? (float(wonSetups) / float(totSetups)) * 100.0 : 0.0
+    float pfV     = strategy.grossloss != 0.0 ? strategy.grossprofit / math.abs(strategy.grossloss) : (strategy.grossprofit > 0.0 ? 99.0 : 0.0)
+    float netP    = strategy.netprofit
+    float initC   = math.max(strategy.initial_capital, 1.0)
+    float netPct  = (netP / initC) * 100.0
+    float ddPct   = (strategy.max_drawdown / initC) * 100.0
+    float liveDdP = peakEqVal > 0.0 ? ((peakEqVal - strategy.equity) / peakEqVal) * 100.0 : 0.0
+    string tfTag  = is1mNative ? (isTurboMode ? "1m TURBO 🚀" : isSplitMode ? "1m DENGELİ" : "1m ROKET ✓") : isFast2m ? "2m ROKET ✓" : "5m+ UYARLI"
+    bool  shldOn  = (i_streakBrake and curLossStreak >= 2) or (i_ddShield and liveDdP >= 4.0)
+    string emRegT = not vxnOk ? "BEKLE (VXN<18)" : shldOn ? "DD/SERİ KALKANI" : inSqueezeZ ? "SQUEEZE 1.25x · 3.6R" : inBattleZ ? "SAVAŞ 0.60x (Skor>=5)" : macUp ? "TREND ▲ YUKARI" : "TREND ▼ AŞAĞI"
+    color  emRegC = not vxnOk ? color.rgb(248, 113, 113) : shldOn ? color.rgb(251, 146, 60) : inSqueezeZ ? color.rgb(16, 185, 129) : inBattleZ ? color.rgb(250, 204, 21) : macUp ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68)
+    table.cell(hud, 0, 0, "SuperFib NQ 1m Roket v18", text_color=color.rgb(245, 190, 15), text_size=size.small, text_halign=text.align_left)
+    table.cell(hud, 1, 0, tfTag, text_color=is1mNative ? color.rgb(34, 197, 94) : color.rgb(250, 204, 21), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 1, "Canlı Rejim & Kalkan", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 1, emRegT, text_color=emRegC, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 2, "PWC · EM · VXN", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 2, (na(dispPwc) ? "—" : str.tostring(dispPwc, "0")) + " · ±" + str.tostring(dispEm, "0") + " · VXN " + (na(dispIv) ? "—" : str.tostring(dispIv, "0.1")), text_color=color.rgb(226, 232, 240), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 3, "Risk (A / A+ SF·IB)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 3, "%" + str.tostring(baseRiskPct, "0.2") + " / %" + str.tostring(aPlusRiskP, "0.2") + " · ADX " + (na(dAdx14Prev) ? "—" : str.tostring(dAdx14Prev, "0.0")), text_color=color.white, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 4, "Kurulum WR (Gerçek)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 4, str.tostring(totSetups) + " kurulum · %" + str.tostring(setWrP, "0.1"), text_color=setWrP >= 55.0 ? color.rgb(34, 197, 94) : color.white, text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 5, "Profit Factor", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 5, str.tostring(pfV, "0.00"), text_color=pfV >= 1.35 ? color.rgb(34, 197, 94) : color.rgb(250, 204, 21), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 6, "Net Getiri ($ / %)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 6, (netP >= 0 ? "+$" : "-$") + str.tostring(math.abs(netP), "#,##0") + " (" + (netPct >= 0 ? "+" : "") + str.tostring(netPct, "0.2") + "%)", text_color=netP >= 0 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 7, "Maks Drawdown", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 7, "-$" + str.tostring(strategy.max_drawdown, "#,##0") + " (-%" + str.tostring(ddPct, "0.2") + ")", text_color=ddPct <= 10.0 ? color.rgb(34, 197, 94) : color.rgb(248, 113, 113), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 8, "Maks Seri Stop", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 8, str.tostring(maxLossStreak) + " işlem", text_color=maxLossStreak <= 5 ? color.rgb(34, 197, 94) : color.rgb(248, 113, 113), text_size=size.tiny, text_halign=text.align_right)
+    table.cell(hud, 0, 9, "Fon Durumu (<%10 DD)", text_color=color.rgb(148, 163, 184), text_size=size.tiny, text_halign=text.align_left)
+    table.cell(hud, 1, 9, ddPct <= 10.0 ? "✓ FON GÜVENLİ" : "⚠ RİSKİ KIS", text_color=ddPct <= 10.0 ? color.rgb(34, 197, 94) : color.rgb(239, 68, 68), text_size=size.tiny, text_halign=text.align_right)

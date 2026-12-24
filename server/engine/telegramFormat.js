@@ -23,30 +23,35 @@ function etToTrTime(timeET) {
 
 function resolveStrategyMeta(ev) {
   const motStr = String(ev?.motor || '');
-  const isV16 =
+  const isV18 =
+    ev?.strategyId === 'v18_1m' ||
     ev?.strategyId === 'v16_1m' ||
+    motStr.includes('1m v18') ||
     motStr.includes('1m v16') ||
     motStr.includes('1dk') ||
     motStr.includes('IB_SWP') ||
-    motStr.includes('CHOP_MR') ||
     motStr.includes('SF★EM');
-  if (isV16) {
+  if (isV18) {
     return {
-      isV16: true,
-      title: '⚡ SuperFib NQ 1m Pro+ v16 [1dk]',
-      shortTag: '1dk v16',
-      defaultSource: 'SuperFib NQ 1m Pro+ v16 · 1dk Otonom Motor',
-      defaultRiskUsd: 750,
-      defaultRiskPct: 0.75,
+      is1m: true,
+      title: '🚀 SuperFib NQ 1m Roket v18 [1dk]',
+      shortTag: '1dk v18',
+      defaultSource: 'SuperFib NQ 1m Roket v18 · 1dk Otonom Motor',
+      defaultRiskUsd: 1250,
+      defaultRiskPct: 1.25,
+      defaultLockR: 0.15,
+      defaultTp2R: 2.60,
     };
   }
   return {
-    isV16: false,
+    is1m: false,
     title: 'SuperFib NQ v13 [5dk]',
     shortTag: '5dk v13',
     defaultSource: 'SuperFib NQ v13 · 5dk Otonom Motor',
     defaultRiskUsd: 1000,
     defaultRiskPct: 1.0,
+    defaultLockR: 0.10,
+    defaultTp2R: 2.30,
   };
 }
 
@@ -79,25 +84,39 @@ export function formatEntrySignal(ev, sourceTag = null) {
   const nqLine = ev.nqEstEntry ? `\n📊 <b>NQ1! Tahmini:</b> <code>${fmt(ev.nqEstEntry)}</code> (makas ${ev.basis >= 0 ? '+' : ''}${ev.basis})` : '';
   const emLine = ev.pwc ? `\n🧭 <b>PWC / EM:</b> ${fmt(ev.pwc, 1)} (${ev.emPos >= 0 ? '+' : ''}${ev.emPos} EM)` : '';
   const trTime = etToTrTime(ev.timeET);
-  const partPct = Number(ev.partPct || 40);
+  const partPct = ev.partPct != null ? Number(ev.partPct) : (meta.is1m ? 0 : 40);
   const remPct = Math.max(0, 100 - partPct);
   const tp1R = Number(ev.tp1R || 1.0);
-  const tp2R = Number(ev.tp2R || 2.3);
+  const lockR = Number(ev.lockR != null ? ev.lockR : meta.defaultLockR);
+  const tp2R = Number(ev.tp2R || meta.defaultTp2R);
   const riskUsd = Number(ev.riskUsd || meta.defaultRiskUsd);
   const riskPctVal = ev.riskPct != null ? Number(ev.riskPct) : Number(((riskUsd / 100000) * 100).toFixed(2));
+  const tierTag = ev.tierLabel ? ` [${ev.tierLabel}]` : '';
+
   const multNotes = [];
   if (ev.emMult && ev.emMult !== 1) multNotes.push(`EM ${ev.emMult}x`);
   if (ev.brkMult && ev.brkMult !== 1) multNotes.push(`Seri Freni ${ev.brkMult}x`);
+  if (ev.ddMult && ev.ddMult !== 1) multNotes.push(`DD Kalkanı ${ev.ddMult}x`);
   const multSuffix = multNotes.length > 0 ? ` · ${multNotes.join(' · ')}` : '';
+
+  const tpLines = partPct === 0
+    ? [
+        `🔒 <b>Kâr Kilidi Tetik (+${fmt(tp1R, 2)}R · BÖLME %100 Devam):</b> <code>${fmt(ev.tp1)}</code> → SL <code>${fmt(ev.lockSL)}</code> (+${fmt(lockR, 2)}R)`,
+        `🚀 <b>TP2 Roket (+${fmt(tp2R, 2)}R · %100 Tam Hedef):</b> <code>${fmt(ev.tp2)}</code>`,
+      ]
+    : [
+        `✅ <b>TP1 (+${fmt(tp1R, 2)}R · %${partPct} Kapat):</b> <code>${fmt(ev.tp1)}</code>`,
+        `🔒 <b>TP1 Sonrası Kâr Kilidi (+${fmt(lockR, 2)}R):</b> <code>${fmt(ev.lockSL)}</code>`,
+        `🚀 <b>TP2 (+${fmt(tp2R, 2)}R · %${remPct} Runner):</b> <code>${fmt(ev.tp2)}</code>`,
+      ];
+
   return [
     `${badge} — <b>${meta.title}</b>`,
-    `⚙️ <b>Motor:</b> <code>${ev.motor || meta.shortTag}</code>  ·  🕒 ${ev.timeET || 'Canlı'} ET (${trTime})`,
+    `⚙️ <b>Motor:</b> <code>${ev.motor || meta.shortTag}${tierTag}</code>  ·  🕒 ${ev.timeET || 'Canlı'} ET (${trTime})`,
     ``,
     `🎯 <b>Giriş (NDX):</b> <code>${fmt(ev.entry)}</code>${nqLine}`,
     `🛑 <b>Stop Loss (-1.0R):</b> <code>${fmt(ev.sl)}</code>  <i>(${fmt(ev.riskPts, 1)} puan)</i>`,
-    `✅ <b>TP1 (+${fmt(tp1R, 2)}R · %${partPct} Kapat):</b> <code>${fmt(ev.tp1)}</code>`,
-    `🔒 <b>TP1 Sonrası Kâr Kilidi (+0.10R):</b> <code>${fmt(ev.lockSL)}</code>`,
-    `🚀 <b>TP2 (+${fmt(tp2R, 2)}R · %${remPct} Runner):</b> <code>${fmt(ev.tp2)}</code>`,
+    ...tpLines,
     ``,
     `💼 <b>Fon Riski ($100k · %${fmt(riskPctVal, 2)} = $${fmt(riskUsd, 0)}${multSuffix}):</b> <code>${ev.qty || '—'} birim (CFD)</code>${emLine}`,
     `📡 <i>Kaynak: ${sourceTag || meta.defaultSource}</i>`,
@@ -106,24 +125,28 @@ export function formatEntrySignal(ev, sourceTag = null) {
 
 export function formatManageEvent(ev) {
   const meta = resolveStrategyMeta(ev);
-  const partPct = Number(ev.partPct || 40);
+  const partPct = ev.partPct != null ? Number(ev.partPct) : (meta.is1m ? 0 : 40);
   const remPct = Math.max(0, 100 - partPct);
   const tp1R = Number(ev.tp1R || 1.0);
+  const lockR = Number(ev.lockR != null ? ev.lockR : meta.defaultLockR);
   const icon =
-    ev.type === 'TP1' ? '✅' :
+    ev.type === 'TP1' ? (partPct === 0 ? '🔒' : '✅') :
     ev.type === 'TP2' ? '🚀' :
     ev.type === 'LOCK_EXIT' ? '🔒' :
     ev.type === 'EOD' ? '🕒' : '🛑';
   const title =
-    ev.type === 'TP1' ? `TP1 ALINDI (+${fmt(tp1R, 2)}R) — STOP KİLİDİ` :
-    ev.type === 'TP2' ? 'TP2 HEDEF VURULDU!' :
-    ev.type === 'LOCK_EXIT' ? 'KÂR KİLİDİ İLE KAPANDI' :
-    ev.type === 'EOD' ? 'GÜN SONU KAPANIŞ (EOD)' : 'STOP LOSS OLDU';
+    ev.type === 'TP1'
+      ? (partPct === 0 ? `KÂR KİLİDİ AKTİF (+${fmt(tp1R, 2)}R GÖRÜLDÜ)` : `TP1 ALINDI (+${fmt(tp1R, 2)}R) — STOP KİLİDİ`)
+      : ev.type === 'TP2' ? 'TP2 ROKET HEDEF VURULDU!'
+      : ev.type === 'LOCK_EXIT' ? 'KÂR KİLİDİ İLE KAPANDI'
+      : ev.type === 'EOD' ? 'GÜN SONU KAPANIŞ (EOD)' : 'STOP LOSS OLDU';
   const rSign = ev.rNet >= 0 ? '+' : '';
   const usd = Math.round((ev.rNet || 0) * (ev.riskUsd || meta.defaultRiskUsd));
   const usdStr = `${usd >= 0 ? '+$' : '-$'}${Math.abs(usd).toLocaleString('en-US')}`;
   const extra = ev.type === 'TP1'
-    ? `\n👉 <b>Aksiyon:</b> Pozisyonun <b>%${partPct}</b>'ını kapat, kalan <b>%${remPct}</b>'ın stopunu <code>${fmt(ev.lockSL)}</code> (+0.10R) kâr kilidine çek!`
+    ? (partPct === 0
+        ? `\n👉 <b>Aksiyon:</b> Pozisyonu <b>BÖLME (%100 devam)</b>, stopu <code>${fmt(ev.lockSL)}</code> (+${fmt(lockR, 2)}R) kâr kilidine çek!`
+        : `\n👉 <b>Aksiyon:</b> Pozisyonun <b>%${partPct}</b>'ını kapat, kalan <b>%${remPct}</b>'ın stopunu <code>${fmt(ev.lockSL)}</code> (+${fmt(lockR, 2)}R) kâr kilidine çek!`)
     : `\n💰 <b>Net Sonuç:</b> <b>${rSign}${fmt(ev.rNet, 2)}R</b> (${usdStr})`;
   return [
     `${icon} <b>${title}</b> — <b>[${meta.shortTag}] ${ev.dir} (${ev.motor})</b>`,
@@ -145,13 +168,13 @@ function formatPosLine(label, activePos, todayTrades, extraTag = '') {
   const rS = activePos.liveR >= 0 ? '+' : '';
   return [
     `${activePos.dirLabel === 'LONG' ? '🟢' : '🔴'} <b>${label} AKTİF: ${activePos.dirLabel} [${activePos.motor}]</b>`,
-    `  Giriş: <code>${fmt(activePos.entry)}</code> · Anlık: <b>${rS}${fmt(activePos.liveR, 2)}R</b>${activePos.tp1Hit ? ' (TP1 ✅)' : ''}`,
-    `  SL: <code>${fmt(activePos.activeSL)}</code> · TP1: <code>${fmt(activePos.tp1)}</code> · TP2: <code>${fmt(activePos.tp2)}</code>`,
+    `  Giriş: <code>${fmt(activePos.entry)}</code> · Anlık: <b>${rS}${fmt(activePos.liveR, 2)}R</b>${activePos.tp1Hit ? ' (Kâr Kilidi ✅)' : ''}`,
+    `  SL: <code>${fmt(activePos.activeSL)}</code> · Kilit Tetik: <code>${fmt(activePos.tp1)}</code> · TP2: <code>${fmt(activePos.tp2)}</code>`,
     `  Bugün: ${sumStr}${suffix}`,
   ].join('\n');
 }
 
-export function formatStatusSnapshot(resV13, resV16 = null) {
+export function formatStatusSnapshot(resV13, resV18 = null) {
   const s = resV13.snapshot;
   const biasD = s.dailyEma20 ? (s.ndxPrice > s.dailyEma20 ? '🟢 YUKARI' : '🔴 AŞAĞI') : '—';
   const biasPwc = s.pwc ? (s.ndxPrice > s.pwc ? '🟢 PWC ÜSTÜ' : '🔴 PWC ALTI') : '—';
@@ -159,7 +182,7 @@ export function formatStatusSnapshot(resV13, resV16 = null) {
     ? (s.ema20 > s.ema50 ? '🟢 5dk BOĞA' : '🔴 5dk AYI') + (s.emaRising ? ' ↗' : ' ↘')
     : '—';
   const adxTag = s.dailyAdx != null
-    ? `${s.dailyAdx}` + (s.dailyAdx >= 20 ? ' (Güçlü Trend)' : s.dailyAdx >= 15 ? ' (TWAP/FVG Açık)' : ' (Yatay/Chop)')
+    ? `${s.dailyAdx}` + (s.dailyAdx >= 20 ? ' (Güçlü Trend)' : s.dailyAdx >= 15 ? ' (FVG Açık)' : ' (Yatay/Chop)')
     : '—';
 
   const upLines = (s.aboveZones || []).length
@@ -170,18 +193,22 @@ export function formatStatusSnapshot(resV13, resV16 = null) {
     : '  • —';
 
   const v13Block = formatPosLine('5dk v13', s.activePos, s.todayTrades);
-  let v16Block = '';
+  let v18Block = '';
   let timeLine = `🕒 Son Kapalı 5dk Mum: <code>${resV13.latestDate} ${resV13.latestClosedBarET} ET</code> (${etToTrTime(resV13.latestClosedBarET)})`;
 
-  if (resV16 && resV16.snapshot) {
-    const s1 = resV16.snapshot;
-    const brakeTag = s1.streakBrakeActive ? '⚠️ Seri Freni 0.55x' : 'Fren Normal 1.0x';
-    v16Block = '\n' + formatPosLine('⚡ 1dk Pro+ v16', s1.activePos, s1.todayTrades, brakeTag);
-    timeLine = `🕒 Son Mumlar: 5dk <code>${resV13.latestClosedBarET} ET</code> · 1dk <code>${resV16.latestClosedBarET} ET</code> (${etToTrTime(resV16.latestClosedBarET)})`;
+  if (resV18 && resV18.snapshot) {
+    const s1 = resV18.snapshot;
+    const shieldTag = s1.ddShieldActive
+      ? '🛡️ DD Kalkanı 0.50x'
+      : s1.streakBrakeActive
+      ? `⚠️ Seri Freni (${s1.curLossStreak} stop)`
+      : 'Kalkan Normal 1.0x';
+    v18Block = '\n' + formatPosLine('🚀 1dk Roket v18', s1.activePos, s1.todayTrades, shieldTag);
+    timeLine = `🕒 Son Mumlar: 5dk <code>${resV13.latestClosedBarET} ET</code> · 1dk <code>${resV18.latestClosedBarET} ET</code> (${etToTrTime(resV18.latestClosedBarET)})`;
   }
 
   return [
-    `📊 <b>SuperFib NQ — Çift Motor Canlı Durum (5dk v13 + 1dk v16)</b>`,
+    `📊 <b>SuperFib NQ — Çift Motor Canlı Durum (5dk v13 + 🚀 1dk Roket v18)</b>`,
     timeLine,
     ``,
     `💵 <b>NDX Spot:</b> <code>${fmt(s.ndxPrice)}</code>` + (s.nqPrice ? `  ·  <b>NQ=F:</b> <code>${fmt(s.nqPrice)}</code>` : ''),
@@ -192,7 +219,7 @@ export function formatStatusSnapshot(resV13, resV16 = null) {
     `🟨 <b>Üstteki Sarı SuperFib Dirençleri:</b>\n${upLines}`,
     `🟨 <b>Alttaki Sarı SuperFib Destekleri:</b>\n${dnLines}`,
     ``,
-    v13Block + v16Block,
+    v13Block + v18Block,
   ].join('\n');
 }
 
@@ -210,12 +237,12 @@ export function formatTvWebhookPayload(rawBody) {
   if (!data) return `📡 <b>TradingView SuperFib NQ Alarmı</b>`;
 
   const mot = String(data.motor || 'SuperFib v13');
-  const isV16 = mot.includes('1m v16') || mot.includes('1dk');
+  const isV18 = mot.includes('1m v18') || mot.includes('1m v16') || mot.includes('1dk');
   const evType = String(data.event || 'ENTRY').toUpperCase();
   if (evType === 'ENTRY') {
     return formatEntrySignal(
       {
-        strategyId: isV16 ? 'v16_1m' : 'v13_5m',
+        strategyId: isV18 ? 'v18_1m' : 'v13_5m',
         dir: String(data.dir || 'LONG').toUpperCase(),
         motor: mot,
         timeET: data.time || 'Canlı Mum',
@@ -223,11 +250,13 @@ export function formatTvWebhookPayload(rawBody) {
         sl: Number(data.sl),
         tp1: Number(data.tp1),
         lockSL: Number(data.lock),
+        lockR: isV18 ? 0.15 : 0.10,
         tp2: Number(data.tp2),
-        tp2R: Number(data.tp2R || 2.30),
+        tp2R: Number(data.tp2R || (isV18 ? 2.60 : 2.30)),
+        partPct: isV18 ? 0 : 40,
         riskPts: Number(data.riskPts || Math.abs(Number(data.entry) - Number(data.sl))),
         qty: data.qty,
-        riskUsd: Number(data.riskUsd || (isV16 ? 750 : 1000)),
+        riskUsd: Number(data.riskUsd || (isV18 ? 1250 : 1000)),
         pwc: data.pwc ? Number(data.pwc) : null,
         emPos: data.emPos != null ? Number(data.emPos) : 0,
       },
@@ -235,15 +264,17 @@ export function formatTvWebhookPayload(rawBody) {
     );
   }
   return formatManageEvent({
-    strategyId: isV16 ? 'v16_1m' : 'v13_5m',
+    strategyId: isV18 ? 'v18_1m' : 'v13_5m',
     type: evType,
     dir: String(data.dir || '').toUpperCase(),
     motor: mot,
     entry: Number(data.entry),
     exitPx: Number(data.exit || data.price),
     lockSL: Number(data.lock),
+    lockR: isV18 ? 0.15 : 0.10,
+    partPct: isV18 ? 0 : 40,
     rNet: Number(data.rNet || 0),
-    riskUsd: Number(data.riskUsd || (isV16 ? 750 : 1000)),
+    riskUsd: Number(data.riskUsd || (isV18 ? 1250 : 1000)),
     timeET: data.time || 'Canlı',
   });
 }

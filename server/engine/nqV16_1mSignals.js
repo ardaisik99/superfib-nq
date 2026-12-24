@@ -69,11 +69,6 @@ function computeDailyMacro(priorD) {
   return { ema20: Number(emaV.toFixed(2)), adx: Number(adxV.toFixed(1)) };
 }
 
-/**
- * Exact JS mirror of Pine `f_fuse_em_fib_zones`:
- * Fuses weekly CBOE:VXN EM ladder (±0.5, ±1.0, ±1.25, ±1.5 EM) into SuperFib zones
- * with +1.5 confluence weight and `emFused` flag.
- */
 function fuseEmFibZones(zones, pwc, emPts, fuseW = 1.5) {
   const out = (zones || []).map((z) => ({ ...z, emFused: false }));
   if (!pwc || !emPts || emPts <= 0) return out;
@@ -104,19 +99,19 @@ function fuseEmFibZones(zones, pwc, emPts, fuseW = 1.5) {
 }
 
 /**
- * Runs the EXACT SuperFib NQ 1m Pro+ v16 5-Motor strategy on live ^NDX + NQ=F 1m candles
+ * Runs the EXACT SuperFib NQ 1m Roket v18 3-Motor Institutional strategy on live ^NDX + NQ=F 1m candles
  * with strict zero look-ahead (only closed 1m bars):
- *   1) EM-Fused SuperFib Yellow Box CISD (effCisdBars = 10, ADX >= 20)
- *   2) Session TWAP + EMA50/125 Dynamic Trend Pullback (ADX >= 15)
- *   3) 1m ICT FVG + TWAP Trend Continuation (effFvgAge = 60, ADX >= 15)
- *   4) Initial Balance (09:30-09:58 ET) Sweep Fakeout + Falling-Knife Shield
- *   5) Chop Day TWAP ±1.7σ + RSI(3) Mean-Reversion + Falling-Knife Shield
- * Plus Weekly CBOE:VXN EM Risk Scaling (0.60x Battle / 1.25x Squeeze), Squeeze 2.80R Runner,
- * VXN >= 18 Dead-Week Shield, and Loss-Streak Brake (3+ losses -> 0.55x risk until 1 win).
+ *   1) Motor 1 [A+ %1.75]: EM-Fused SuperFib Yellow Box CISD (effCisdBars = 10, ADX >= 20, 7.5h Trend)
+ *   2) Motor 2 [A  %1.25]: 1m ICT FVG + TWAP + 7.5h Trend (EMA150/450 Mandatory!, effFvgAge = 60, ADX >= 15)
+ *   3) Motor 3 [A+ %1.75]: Initial Balance (09:30-09:58 ET) Sweep Fakeout + Falling-Knife Shield
+ *   * TWAP & CHOP_MR disabled (exact Row 4 Champion: +31.4% / PF 1.90 / 65.3% WR on 30d NQ=F 1m!)
+ *   * No-Split Roket Exit: +1.00R -> Move SL to +0.15R Profit Lock -> 100% Runner to +2.60R / +3.60R SQZ
+ *   * 2-Stage Streak Brake (2 stops: 0.70x, 3+ stops: 0.50x) + Peak-DD Shield (-4.0% -> 0.50x)
  */
-export async function scanNqV16_1mLive({
+export async function scanNqV18_1mRoketLive({
   capital = 100000,
-  riskPct = 0.75,
+  baseRiskPct = 1.25,
+  aPlusRiskPct = 1.75,
   recentWindowMin = 2.5,
   sinceMs = 0,
   now = new Date(),
@@ -138,13 +133,9 @@ export async function scanNqV16_1mLive({
   const liveNqLast = rawNqBars[rawNqBars.length - 1] || null;
 
   const ndxByKey = new Map();
-  for (const b of rawNdxBars) {
-    ndxByKey.set(`${b.date}_${b.timeET}`, b);
-  }
+  for (const b of rawNdxBars) ndxByKey.set(`${b.date}_${b.timeET}`, b);
   const nqByKey = new Map();
-  for (const b of rawNqBars) {
-    nqByKey.set(`${b.date}_${b.timeET}`, b);
-  }
+  for (const b of rawNqBars) nqByKey.set(`${b.date}_${b.timeET}`, b);
 
   // Causal median basis (NQ=F - ^NDX) from recent overlapping 1m bars
   const basisSamples = [];
@@ -183,7 +174,6 @@ export async function scanNqV16_1mLive({
     throw new Error('Yeterli kapalı 1 dakikalık NDX mumu bulunamadı.');
   }
 
-  // Group closed 1m bars by NY date
   const barsByDay = new Map();
   for (const b of closedBars) {
     if (!barsByDay.has(b.date)) barsByDay.set(b.date, []);
@@ -194,18 +184,13 @@ export async function scanNqV16_1mLive({
   const latestBar = closedBars[closedBars.length - 1];
   const latestBarCloseMs = (latestBar.timestamp + 60) * 1000;
 
-  // Exact Pine v16 1m indicator states (EMA 50/125/150/450, slopeRef[8], ATR 14, RSI 3)
+  // Exact Pine v18 1m indicator states (EMA 50/125/150/450, slopeRef[8], ATR 14)
   let ema50 = null;
   let ema125 = null;
   let ema150 = null;
   let ema450 = null;
   let atr14 = null;
   let prevC = null;
-  let rsiAvgGain = 0;
-  let rsiAvgLoss = 0;
-  let rsiCnt = 0;
-  let rsi3Now = 50.0;
-  let rsi3Prev = 50.0;
   const ema50Hist = [];
   const k50 = 2 / 51;
   const k125 = 2 / 126;
@@ -221,9 +206,11 @@ export async function scanNqV16_1mLive({
   let latestTwap = null;
   let latestTwapCnt = 0;
 
-  // Persistent loss streak across loaded days for Loss-Streak Brake (exact Pine v16)
+  // Persistent Streak Brake + Peak-DD Shield across loaded days
   let curLossStreak = 0;
   let maxLossStreak = 0;
+  let eqPct = 0.0;
+  let peakEqPct = 0.0;
 
   const todayEvents = [];
   const todayTrades = [];
@@ -274,7 +261,6 @@ export async function scanNqV16_1mLive({
     if (isToday) latestDailyMacro = dInfo;
 
     let twapSum = 0;
-    let twapSqSum = 0;
     let twapCnt = 0;
     let resetNyDone = false;
     let ibHi = null;
@@ -294,7 +280,6 @@ export async function scanNqV16_1mLive({
       const m = minsET(b.timeET);
       const barCloseMs = (b.timestamp + 60) * 1000;
 
-      // Update indicators on every closed 1m bar
       const tr = prevC === null ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - prevC), Math.abs(b.low - prevC));
       atr14 = atr14 === null ? tr : (atr14 * 13 + tr) / 14;
       ema50 = ema50 === null ? b.close : b.close * k50 + ema50 * (1 - k50);
@@ -305,57 +290,28 @@ export async function scanNqV16_1mLive({
       ema50Hist.push(ema50);
       if (ema50Hist.length > 9) ema50Hist.shift();
 
-      rsi3Prev = rsi3Now;
-      if (prevC !== null) {
-        const diff = b.close - prevC;
-        const g = diff > 0 ? diff : 0;
-        const l = diff < 0 ? -diff : 0;
-        rsiCnt++;
-        if (rsiCnt <= 3) {
-          rsiAvgGain += g;
-          rsiAvgLoss += l;
-          if (rsiCnt === 3) {
-            rsiAvgGain /= 3;
-            rsiAvgLoss /= 3;
-            rsi3Now = rsiAvgLoss === 0 ? 100.0 : 100.0 - 100.0 / (1.0 + rsiAvgGain / rsiAvgLoss);
-          }
-        } else {
-          rsiAvgGain = (rsiAvgGain * 2 + g) / 3;
-          rsiAvgLoss = (rsiAvgLoss * 2 + l) / 3;
-          rsi3Now = rsiAvgLoss === 0 ? 100.0 : 100.0 - 100.0 / (1.0 + rsiAvgGain / rsiAvgLoss);
-        }
-      }
-
-      // Session TWAP + StdDev (09:30 ET reset)
       if (m >= 570 && !resetNyDone) {
         twapSum = 0;
-        twapSqSum = 0;
         twapCnt = 0;
         resetNyDone = true;
       }
       let twapVal = b.close;
-      let twapStd = 0;
-      if (m >= 570 && m <= 920) {
-        const typ = (b.high + b.low + b.close) / 3;
-        twapSum += typ;
-        twapSqSum += typ * typ;
+      if (m >= 570 && m <= 925) {
+        twapSum += (b.high + b.low + b.close) / 3;
         twapCnt += 1;
         twapVal = twapSum / twapCnt;
-        twapStd = Math.sqrt(Math.max(0, twapSqSum / twapCnt - twapVal * twapVal));
         if (isToday) {
           latestTwap = twapVal;
           latestTwapCnt = twapCnt;
         }
       }
 
-      // Initial Balance (09:30 - 09:58 ET)
       if (m >= 570 && m <= 598) {
         ibHi = ibHi === null ? b.high : Math.max(ibHi, b.high);
         ibLo = ibLo === null ? b.low : Math.min(ibLo, b.low);
       }
 
-      // 1m ICT FVG tracker (08:30 - 15:20 ET, max age 60 bars)
-      if (i >= 2 && m >= 510 && m <= 920) {
+      if (i >= 2 && m >= 510 && m <= 925) {
         const b2 = dayBars[i - 2];
         if (b.low > b2.high && b.low - b2.high >= atr14 * 0.25) {
           bullFvgs.push({ lo: b2.high, hi: b.low, bar: i });
@@ -373,14 +329,14 @@ export async function scanNqV16_1mLive({
       prevC = b.close;
       if (!prevBar) continue;
 
-      // 1) Manage active position (across all loaded days so curLossStreak is exact for today!)
+      // 1) Manage active position (No-Split Roket or Chop-IB Split)
       if (pos) {
         const pushEv = (type, exitPx, rNet, note) => {
           if (!isToday) return;
           todayEvents.push({
-            id: `v16_1m_${date}_${b.timestamp}_${type}`,
-            strategyId: 'v16_1m',
-            strategyLabel: 'SuperFib NQ 1m Pro+ v16',
+            id: `v18_1m_${date}_${b.timestamp}_${type}`,
+            strategyId: 'v18_1m',
+            strategyLabel: 'SuperFib NQ 1m Roket v18',
             tfLabel: '1dk',
             type,
             date,
@@ -393,6 +349,7 @@ export async function scanNqV16_1mLive({
             sl: pos.sl,
             tp1: pos.tp1,
             lockSL: pos.lockSL,
+            lockR: pos.lockR,
             tp2: pos.tp2,
             tp1R: pos.tp1R,
             tp2R: pos.tp2R,
@@ -407,6 +364,9 @@ export async function scanNqV16_1mLive({
 
         const finishPos = (type, exitPx, rNet, note) => {
           pushEv(type, exitPx, rNet, note);
+          const pnlPct = rNet * pos.effRiskPct;
+          eqPct += pnlPct;
+          if (eqPct > peakEqPct) peakEqPct = eqPct;
           if (isToday) {
             todayTrades.push({
               timeET: pos.timeET,
@@ -416,6 +376,7 @@ export async function scanNqV16_1mLive({
               exitPx: Number(exitPx.toFixed(2)),
               status: type,
               rNet: Number(rNet.toFixed(2)),
+              pnlPct: Number(pnlPct.toFixed(2)),
             });
           }
           if (rNet > 0.0) {
@@ -436,42 +397,60 @@ export async function scanNqV16_1mLive({
           if (b.low <= pos.activeSL) {
             const fR = (Math.min(b.open, pos.activeSL) - pos.entry) / pos.risk;
             const totalR = pos.tp1Hit ? pos.realR + fR * pos.rem : fR;
-            finishPos(pos.tp1Hit ? 'LOCK_EXIT' : 'SL', pos.activeSL, totalR, pos.tp1Hit ? 'Kâr Kilidi (+0.10R)' : 'Stop Loss');
+            finishPos(pos.tp1Hit ? 'LOCK_EXIT' : 'SL', pos.activeSL, totalR, pos.tp1Hit ? `Kâr Kilidi (+${pos.lockR.toFixed(2)}R)` : 'Stop Loss');
             continue;
           }
           if (!pos.tp1Hit && b.high >= pos.tp1) {
-            pos.realR += pos.tp1R * pFrac;
-            pos.rem = rFrac;
+            if (pFrac > 0) {
+              pos.realR += pos.tp1R * pFrac;
+              pos.rem = rFrac;
+            }
             pos.tp1Hit = true;
             pos.activeSL = pos.lockSL;
-            pushEv('TP1', pos.tp1, pos.realR, `%${pos.partPct} Kâr Alındı → Stop +0.10R Kâr Kilidine Çekildi`);
+            pushEv(
+              'TP1',
+              pos.tp1,
+              pFrac > 0 ? pos.realR : pos.lockR,
+              pFrac > 0
+                ? `%${pos.partPct} Kâr Alındı → Stop +${pos.lockR.toFixed(2)}R Kâr Kilidine Çekildi`
+                : `No-Split Roket: Pozisyonu BÖLME (%100 Devam) → Stop +${pos.lockR.toFixed(2)}R Kâr Kilidine Çekildi!`
+            );
             if (b.high >= pos.tp2) {
-              finishPos('TP2', pos.tp2, pos.realR + pos.tp2R * rFrac, `TP2 Ana Hedef (+${pos.tp2R.toFixed(2)}R)`);
+              finishPos('TP2', pos.tp2, pos.realR + pos.tp2R * pos.rem, `TP2 Roket Hedef (+${pos.tp2R.toFixed(2)}R)`);
               continue;
             }
           } else if (pos.tp1Hit && b.high >= pos.tp2) {
-            finishPos('TP2', pos.tp2, pos.realR + pos.tp2R * rFrac, `TP2 Ana Hedef (+${pos.tp2R.toFixed(2)}R)`);
+            finishPos('TP2', pos.tp2, pos.realR + pos.tp2R * pos.rem, `TP2 Roket Hedef (+${pos.tp2R.toFixed(2)}R)`);
             continue;
           }
         } else {
           if (b.high >= pos.activeSL) {
             const fR = (pos.entry - Math.max(b.open, pos.activeSL)) / pos.risk;
             const totalR = pos.tp1Hit ? pos.realR + fR * pos.rem : fR;
-            finishPos(pos.tp1Hit ? 'LOCK_EXIT' : 'SL', pos.activeSL, totalR, pos.tp1Hit ? 'Kâr Kilidi (+0.10R)' : 'Stop Loss');
+            finishPos(pos.tp1Hit ? 'LOCK_EXIT' : 'SL', pos.activeSL, totalR, pos.tp1Hit ? `Kâr Kilidi (+${pos.lockR.toFixed(2)}R)` : 'Stop Loss');
             continue;
           }
           if (!pos.tp1Hit && b.low <= pos.tp1) {
-            pos.realR += pos.tp1R * pFrac;
-            pos.rem = rFrac;
+            if (pFrac > 0) {
+              pos.realR += pos.tp1R * pFrac;
+              pos.rem = rFrac;
+            }
             pos.tp1Hit = true;
             pos.activeSL = pos.lockSL;
-            pushEv('TP1', pos.tp1, pos.realR, `%${pos.partPct} Kâr Alındı → Stop +0.10R Kâr Kilidine Çekildi`);
+            pushEv(
+              'TP1',
+              pos.tp1,
+              pFrac > 0 ? pos.realR : pos.lockR,
+              pFrac > 0
+                ? `%${pos.partPct} Kâr Alındı → Stop +${pos.lockR.toFixed(2)}R Kâr Kilidine Çekildi`
+                : `No-Split Roket: Pozisyonu BÖLME (%100 Devam) → Stop +${pos.lockR.toFixed(2)}R Kâr Kilidine Çekildi!`
+            );
             if (b.low <= pos.tp2) {
-              finishPos('TP2', pos.tp2, pos.realR + pos.tp2R * rFrac, `TP2 Ana Hedef (+${pos.tp2R.toFixed(2)}R)`);
+              finishPos('TP2', pos.tp2, pos.realR + pos.tp2R * pos.rem, `TP2 Roket Hedef (+${pos.tp2R.toFixed(2)}R)`);
               continue;
             }
           } else if (pos.tp1Hit && b.low <= pos.tp2) {
-            finishPos('TP2', pos.tp2, pos.realR + pos.tp2R * rFrac, `TP2 Ana Hedef (+${pos.tp2R.toFixed(2)}R)`);
+            finishPos('TP2', pos.tp2, pos.realR + pos.tp2R * pos.rem, `TP2 Roket Hedef (+${pos.tp2R.toFixed(2)}R)`);
             continue;
           }
         }
@@ -484,7 +463,7 @@ export async function scanNqV16_1mLive({
         continue;
       }
 
-      // 2) Evaluate v16 1m Pro+ 5-Motor signals (Power Hour included: 09:35-15:15 ET)
+      // 2) Evaluate v18 1m Roket 3-Motor signals (09:35-15:15 ET · Power Hour Dahil)
       const inSess = m >= 575 && m <= 915;
       const isEod = m >= 950 && m <= 1015;
       const vxnOk = cachedIv === null || cachedIv >= 18.0;
@@ -499,7 +478,7 @@ export async function scanNqV16_1mLive({
       const inSqueezeZ = cachedEm > 0 && absEm >= 1.25;
       const effMinScore = inBattleZ ? 5.0 : 3.0;
       const sfAdxOk = !dInfo.adx || dInfo.adx >= 20.0;
-      const twapAdxOk = !dInfo.adx || dInfo.adx >= 15.0;
+      const fvgAdxOk = !dInfo.adx || dInfo.adx >= 15.0;
 
       const macUp = (!dInfo.ema20 || b.close > dInfo.ema20) && b.close > cachedPwc;
       const macDn = (!dInfo.ema20 || b.close < dInfo.ema20) && b.close < cachedPwc;
@@ -515,14 +494,12 @@ export async function scanNqV16_1mLive({
       const rng = Math.max(b.high - b.low, 0.25);
       const bullCl = b.close > b.open && (b.close - b.low) / rng >= 0.55;
       const bearCl = b.close < b.open && (b.high - b.close) / rng >= 0.55;
-
-      // Falling-Knife Shield (Pro+ v16)
       const fkAllowL = !(macDn && eDn && hDn);
       const fkAllowS = !(macUp && eUp && hUp);
 
       let sig = null;
 
-      // MOTOR 1: EM-Fused SuperFib Yellow Box CISD (10-bar CISD window)
+      // MOTOR 1 [A+]: EM-Fused SuperFib Yellow Box CISD (10-bar CISD + 7.5h Trend)
       if (sfAdxOk && (cachedEm <= 0 || absEm >= 0.08) && cachedZones.length > 0) {
         const allowL = macUp && hUp && eUp && extOkL;
         const allowS = macDn && hDn && eDn && extOkS;
@@ -534,6 +511,7 @@ export async function scanNqV16_1mLive({
                 dir: 1,
                 slAnchor: pL.sw,
                 motor: `${pL.z.emFused ? 'SF★EM #' : 'SF #'}${pL.z.rank} (${pL.z.score.toFixed(1)})`,
+                isAPlus: true,
                 isMr: false,
                 mrTgt: null,
               };
@@ -551,6 +529,7 @@ export async function scanNqV16_1mLive({
                 dir: -1,
                 slAnchor: pS.sw,
                 motor: `${pS.z.emFused ? 'SF★EM #' : 'SF #'}${pS.z.rank} (${pS.z.score.toFixed(1)})`,
+                isAPlus: true,
                 isMr: false,
                 mrTgt: null,
               };
@@ -571,6 +550,7 @@ export async function scanNqV16_1mLive({
                   dir: 1,
                   slAnchor: Math.min(b.low, z.zoneLow),
                   motor: `${z.emFused ? 'SF★EM #' : 'SF #'}${z.rank} (${z.score.toFixed(1)})`,
+                  isAPlus: true,
                   isMr: false,
                   mrTgt: null,
                 };
@@ -584,6 +564,7 @@ export async function scanNqV16_1mLive({
                   dir: -1,
                   slAnchor: Math.max(b.high, z.zoneHigh),
                   motor: `${z.emFused ? 'SF★EM #' : 'SF #'}${z.rank} (${z.score.toFixed(1)})`,
+                  isAPlus: true,
                   isMr: false,
                   mrTgt: null,
                 };
@@ -595,46 +576,25 @@ export async function scanNqV16_1mLive({
         }
       }
 
-      // MOTOR 2: Session TWAP + EMA50/125 Dynamic Trend Pullback
-      if (!sig && twapCnt >= 10 && twapAdxOk) {
-        const upperB = Math.max(ema50, twapVal);
-        const lowerB = Math.min(ema50, twapVal);
-        if (macUp && eUp && b.close > twapVal && b.low <= upperB * 1.0004 && b.low >= Math.min(ema125, twapVal) * 0.9985 && b.close > upperB && bullCl) {
-          sig = { dir: 1, slAnchor: b.low, motor: 'TWAP (1dk)', isMr: false, mrTgt: null };
-        } else if (macDn && eDn && b.close < twapVal && b.high >= lowerB * 0.9996 && b.high <= Math.max(ema125, twapVal) * 1.0015 && b.close < lowerB && bearCl) {
-          sig = { dir: -1, slAnchor: b.high, motor: 'TWAP (1dk)', isMr: false, mrTgt: null };
-        }
-      }
-
-      // MOTOR 3: 1m ICT FVG + TWAP Trend Continuation
-      if (!sig && twapCnt >= 10 && twapAdxOk) {
-        if (macUp && eUp && b.close > twapVal && bullCl && bullFvgs.length > 0) {
+      // MOTOR 2 [A]: 1m ICT FVG + TWAP + 7.5h Trend (EMA150/450 Mandatory!)
+      if (!sig && twapCnt >= 10 && fvgAdxOk) {
+        if (macUp && hUp && eUp && b.close > twapVal && bullCl && bullFvgs.length > 0) {
           const hit = [...bullFvgs].reverse().find((g) => i - g.bar >= 2 && b.low <= g.hi && b.close >= g.lo);
-          if (hit) sig = { dir: 1, slAnchor: Math.min(b.low, hit.lo), motor: '1dk ICT FVG', isMr: false, mrTgt: null };
-        } else if (macDn && eDn && b.close < twapVal && bearCl && bearFvgs.length > 0) {
+          if (hit) sig = { dir: 1, slAnchor: Math.min(b.low, hit.lo), motor: '1dk FVG (7.5sa)', isAPlus: false, isMr: false, mrTgt: null };
+        } else if (macDn && hDn && eDn && b.close < twapVal && bearCl && bearFvgs.length > 0) {
           const hit = [...bearFvgs].reverse().find((g) => i - g.bar >= 2 && b.high >= g.lo && b.close <= g.hi);
-          if (hit) sig = { dir: -1, slAnchor: Math.max(b.high, hit.hi), motor: '1dk ICT FVG', isMr: false, mrTgt: null };
+          if (hit) sig = { dir: -1, slAnchor: Math.max(b.high, hit.hi), motor: '1dk FVG (7.5sa)', isAPlus: false, isMr: false, mrTgt: null };
         }
       }
 
-      // MOTOR 4: Initial Balance (09:30-09:58 ET) Sweep Fakeout
+      // MOTOR 3 [A+]: Initial Balance (09:30-09:58 ET) Sweep Fakeout
       if (!sig && ibHi !== null && ibLo !== null && m >= 605 && m <= 840) {
         if (!ibSwpLo && b.low < ibLo && b.close > ibLo && bullCl && (macUp || (isChopDay && fkAllowL))) {
           ibSwpLo = true;
-          sig = { dir: 1, slAnchor: b.low, motor: 'IB_SWP (1dk)', isMr: isChopDay, mrTgt: (ibHi + ibLo) * 0.5 };
+          sig = { dir: 1, slAnchor: b.low, motor: 'IB_SWP (1dk)', isAPlus: macUp, isMr: isChopDay && !macUp, mrTgt: (ibHi + ibLo) * 0.5 };
         } else if (!ibSwpHi && b.high > ibHi && b.close < ibHi && bearCl && (macDn || (isChopDay && fkAllowS))) {
           ibSwpHi = true;
-          sig = { dir: -1, slAnchor: b.high, motor: 'IB_SWP (1dk)', isMr: isChopDay, mrTgt: (ibHi + ibLo) * 0.5 };
-        }
-      }
-
-      // MOTOR 5: Chop Day TWAP ±1.7σ + RSI(3) Mean-Reversion (with Falling-Knife Shield)
-      if (!sig && isChopDay && twapCnt >= 10 && twapStd > atr14 * 0.40 && m >= 600) {
-        const zScTw = (b.close - twapVal) / twapStd;
-        if (zScTw <= -1.7 && rsi3Prev <= 25.0 && bullCl && fkAllowL) {
-          sig = { dir: 1, slAnchor: Math.min(b.low, prevBar.low), motor: 'CHOP_MR (1dk)', isMr: true, mrTgt: twapVal };
-        } else if (zScTw >= 1.7 && rsi3Prev >= 75.0 && bearCl && fkAllowS) {
-          sig = { dir: -1, slAnchor: Math.max(b.high, prevBar.high), motor: 'CHOP_MR (1dk)', isMr: true, mrTgt: twapVal };
+          sig = { dir: -1, slAnchor: b.high, motor: 'IB_SWP (1dk)', isAPlus: macDn, isMr: isChopDay && !macDn, mrTgt: (ibHi + ibLo) * 0.5 };
         }
       }
 
@@ -647,8 +607,9 @@ export async function scanNqV16_1mLive({
 
         let mrOk = true;
         let tp1R = 1.00;
-        let tp2R = !sig.isMr && inSqueezeZ ? 2.80 : 2.30;
-        let partPct = 40;
+        let lockR = 0.15;
+        let tp2R = !sig.isMr && inSqueezeZ ? 3.60 : 2.60;
+        let partPct = 0; // NO-SPLIT ROKET!
 
         if (sig.isMr && sig.mrTgt !== null) {
           const distR = Math.abs(sig.mrTgt - entryPx) / risk;
@@ -659,7 +620,7 @@ export async function scanNqV16_1mLive({
             tp1R = Number(Math.min(0.85, tp2R * 0.55).toFixed(2));
             partPct = 50;
           }
-        } else if (cachedEm > 0 && cachedPwc) {
+        } else if (cachedEm > 0 && cachedPwc && !inSqueezeZ) {
           const emWall1 = sig.dir === 1 ? cachedPwc + cachedEm : cachedPwc - cachedEm;
           const d1 = sig.dir === 1 ? emWall1 - entryPx : entryPx - emWall1;
           if (d1 > risk * (tp1R + 0.05) && d1 < risk * tp2R) {
@@ -669,22 +630,27 @@ export async function scanNqV16_1mLive({
 
         if (!mrOk) continue;
 
+        const tierPct = sig.isAPlus ? aPlusRiskPct : baseRiskPct;
         const emMult = !sig.isMr ? (inSqueezeZ ? 1.25 : inBattleZ ? 0.60 : 1.00) : 1.00;
-        const brkMult = curLossStreak >= 3 ? 0.55 : 1.00;
-        const riskUsd = Math.round(capital * (riskPct / 100) * emMult * brkMult);
+        const brkMult = curLossStreak >= 3 ? 0.50 : curLossStreak === 2 ? 0.70 : 1.00;
+        const ddMult = (peakEqPct - eqPct) >= 4.0 ? 0.50 : 1.00;
+        const effRiskPct = Number((tierPct * emMult * brkMult * ddMult).toFixed(2));
+        const riskUsd = Math.round(capital * (effRiskPct / 100));
         const qty = Math.max(3, Math.round(riskUsd / Math.max(risk, 1)));
         const sl = Number((sig.dir === 1 ? entryPx - risk : entryPx + risk).toFixed(2));
         const tp1 = Number((sig.dir === 1 ? entryPx + risk * tp1R : entryPx - risk * tp1R).toFixed(2));
-        const lockSL = Number((sig.dir === 1 ? entryPx + risk * 0.10 : entryPx - risk * 0.10).toFixed(2));
+        const lockSL = Number((sig.dir === 1 ? entryPx + risk * lockR : entryPx - risk * lockR).toFixed(2));
         const tp2 = Number((sig.dir === 1 ? entryPx + risk * tp2R : entryPx - risk * tp2R).toFixed(2));
 
         pos = {
           dir: sig.dir,
           motor: sig.motor,
+          tierLabel: sig.isAPlus ? 'A+' : 'A',
           timeET: b.timeET,
           entry: Number(entryPx.toFixed(2)),
           risk,
           tp1R,
+          lockR,
           tp2R,
           partPct,
           sl,
@@ -694,8 +660,10 @@ export async function scanNqV16_1mLive({
           tp2,
           qty,
           riskUsd,
+          effRiskPct,
           emMult,
           brkMult,
+          ddMult,
           rem: 1.0,
           realR: 0,
           tp1Hit: false,
@@ -703,9 +671,9 @@ export async function scanNqV16_1mLive({
 
         if (isToday) {
           todayEvents.push({
-            id: `v16_1m_${date}_${b.timestamp}_ENTRY`,
-            strategyId: 'v16_1m',
-            strategyLabel: 'SuperFib NQ 1m Pro+ v16',
+            id: `v18_1m_${date}_${b.timestamp}_ENTRY`,
+            strategyId: 'v18_1m',
+            strategyLabel: 'SuperFib NQ 1m Roket v18',
             tfLabel: '1dk',
             type: 'ENTRY',
             date,
@@ -713,10 +681,12 @@ export async function scanNqV16_1mLive({
             barCloseMs,
             dir: sig.dir === 1 ? 'LONG' : 'SHORT',
             motor: sig.motor,
+            tierLabel: pos.tierLabel,
             entry: pos.entry,
             sl,
             tp1,
             lockSL,
+            lockR,
             tp2,
             tp1R,
             tp2R,
@@ -724,9 +694,10 @@ export async function scanNqV16_1mLive({
             riskPts: risk,
             qty,
             riskUsd,
-            riskPct: Number((riskPct * emMult * brkMult).toFixed(2)),
+            riskPct: effRiskPct,
             emMult,
             brkMult,
+            ddMult,
             pwc: cachedPwc,
             emPos: Number(emPos.toFixed(2)),
             basis: Number(currentBasis.toFixed(1)),
@@ -749,10 +720,11 @@ export async function scanNqV16_1mLive({
 
   const latestEmPos = cachedEm > 0 && cachedPwc ? Number(((refPrice - cachedPwc) / cachedEm).toFixed(2)) : 0;
   const slopeRefNow = ema50Hist[0] ?? ema50;
+  const ddShieldActive = (peakEqPct - eqPct) >= 4.0;
 
   return {
-    strategyId: 'v16_1m',
-    strategyLabel: 'SuperFib NQ 1m Pro+ v16',
+    strategyId: 'v18_1m',
+    strategyLabel: 'SuperFib NQ 1m Roket v18',
     scannedAtISO: now.toISOString(),
     latestDate,
     latestClosedBarET: latestBar.timeET,
@@ -773,7 +745,8 @@ export async function scanNqV16_1mLive({
       ema50: ema50 ? Number(ema50.toFixed(2)) : null,
       ema125: ema125 ? Number(ema125.toFixed(2)) : null,
       emaRising: ema50 != null && slopeRefNow != null ? ema50 > slopeRefNow : null,
-      streakBrakeActive: curLossStreak >= 3,
+      streakBrakeActive: curLossStreak >= 2,
+      ddShieldActive,
       curLossStreak,
       maxLossStreak,
       activePos: activePosToday,
@@ -783,3 +756,6 @@ export async function scanNqV16_1mLive({
     recentEvents,
   };
 }
+
+// Backwards-compatible alias
+export const scanNqV16_1mLive = scanNqV18_1mRoketLive;

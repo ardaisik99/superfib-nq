@@ -1,5 +1,5 @@
 import { scanNqV13Live } from '../server/engine/nqV13Signals.js';
-import { scanNqV16_1mLive } from '../server/engine/nqV16_1mSignals.js';
+import { scanNqV18_1mRoketLive } from '../server/engine/nqV16_1mSignals.js';
 import {
   sendTelegramMessage,
   formatStatusSnapshot,
@@ -9,7 +9,7 @@ import {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
-    return res.status(200).json({ ok: true, service: 'SuperFib NQ Dual-Engine (5m v13 + 1m v16) Telegram Webhook' });
+    return res.status(200).json({ ok: true, service: 'SuperFib NQ Dual-Engine (5m v13 + 1m Roket v18) Telegram Webhook' });
   }
 
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
@@ -39,7 +39,7 @@ export default async function handler(req, res) {
     if (cmd === '/start' || cmd === '/yardim' || cmd === '/help') {
       const configuredChat = process.env.TELEGRAM_CHAT_ID;
       const bindNote = configuredChat === chatId
-        ? `✅ <b>ÇİFT MOTOR canlı sinyal akışı bu sohbete KİLİTLİ ve AKTİF!</b>\n  • <b>SuperFib NQ v13 [5dk]</b> — 3-Motor (SF + TWAP + 5m FVG)\n  • <b>⚡ SuperFib NQ 1m Pro+ v16 [1dk]</b> — 5-Motor + EM Füzyon + Yaz Kalkanı + Seri Freni`
+        ? `✅ <b>ÇİFT MOTOR canlı sinyal akışı bu sohbete KİLİTLİ ve AKTİF!</b>\n  • <b>SuperFib NQ v13 [5dk]</b> — 3-Motor (SF + TWAP + 5m FVG)\n  • <b>🚀 SuperFib NQ 1m Roket v18 [1dk]</b> — 3-Motor (SF★EM + 7.5sa FVG + IB) · No-Split (+2.6R/+3.6R) · A+ %1.75 / A %1.25 · Seri + DD Kalkanı`
         : `🔑 <b>Chat ID'n:</b> <code>${chatId}</code>\n<i>Otomatik canlı sinyallerin bu sohbete gelmesi için bu numarayı asistana iletmen yeterli.</i>`;
 
       await sendTelegramMessage(
@@ -51,9 +51,9 @@ export default async function handler(req, res) {
           bindNote,
           ``,
           `📌 <b>Komutlar:</b>`,
-          `• /durum — Anlık NDX, PWC/EM, VXN, sarı SuperFib bölgeleri + <b>5dk v13 & 1dk v16</b> aktif pozisyonları`,
-          `• /tara — Bugünün <b>5dk v13</b> ve <b>1dk Pro+ v16</b> son sinyallerini hemen tara`,
-          `• /test — İki stratejinin örnek canlı sinyal kartlarını gönder (<code>/test 1m</code> sadece 1dk)`,
+          `• /durum — Anlık NDX, PWC/EM, VXN, sarı SuperFib bölgeleri + <b>5dk v13 & 🚀 1dk Roket v18</b> aktif pozisyonları`,
+          `• /tara — Bugünün <b>5dk v13</b> ve <b>🚀 1dk Roket v18</b> son sinyallerini hemen tara`,
+          `• /test — İki stratejinin örnek canlı sinyal kartlarını gönder (<code>/test 1m</code> sadece 1dk Roket)`,
         ].join('\n')
       );
       return res.status(200).json({ ok: true, cmd: 'start', chatId });
@@ -85,22 +85,24 @@ export default async function handler(req, res) {
       }
       const sample1m = formatEntrySignal(
         {
-          strategyId: 'v16_1m',
+          strategyId: 'v18_1m',
           dir: 'LONG',
           motor: 'SF★EM #2 (7.5) (TEST)',
+          tierLabel: 'A+',
           timeET: '10:16',
           entry: 27745.0,
           sl: 27715.0,
           tp1: 27775.0,
-          lockSL: 27748.0,
-          tp2: 27814.0,
+          lockSL: 27749.5,
+          lockR: 0.15,
+          tp2: 27823.0,
           tp1R: 1.0,
-          tp2R: 2.30,
-          partPct: 40,
+          tp2R: 2.60,
+          partPct: 0,
           riskPts: 30.0,
-          qty: 25,
-          riskUsd: 750,
-          riskPct: 0.75,
+          qty: 58,
+          riskUsd: 1750,
+          riskPct: 1.75,
           pwc: 27370.7,
           emPos: 0.46,
         },
@@ -112,37 +114,37 @@ export default async function handler(req, res) {
 
     if (cmd === '/durum') {
       const now = new Date();
-      const [resV13, resV16] = await Promise.all([
+      const [resV13, resV18] = await Promise.all([
         scanNqV13Live({ now }),
-        scanNqV16_1mLive({ now }).catch(() => null),
+        scanNqV18_1mRoketLive({ now }).catch(() => null),
       ]);
-      await sendTelegramMessage(token, chatId, formatStatusSnapshot(resV13, resV16));
+      await sendTelegramMessage(token, chatId, formatStatusSnapshot(resV13, resV18));
       return res.status(200).json({ ok: true, cmd: 'durum' });
     }
 
     if (cmd === '/tara') {
       const now = new Date();
-      const [resV13, resV16] = await Promise.all([
+      const [resV13, resV18] = await Promise.all([
         scanNqV13Live({ now }),
-        scanNqV16_1mLive({ now }).catch(() => null),
+        scanNqV18_1mRoketLive({ now }).catch(() => null),
       ]);
-      const lines = [formatStatusSnapshot(resV13, resV16)];
+      const lines = [formatStatusSnapshot(resV13, resV18)];
       if (resV13.todayEvents.length > 0) {
         const last5 = resV13.todayEvents[resV13.todayEvents.length - 1];
         const card5 = last5.type === 'ENTRY' ? formatEntrySignal(last5) : formatManageEvent(last5);
         lines.push(`\n━━━━━━━━━━━━━━━\n📌 <b>Bugünün Son [5dk v13] Sinyali:</b>\n${card5}`);
       }
-      if (resV16 && resV16.todayEvents.length > 0) {
-        const last1 = resV16.todayEvents[resV16.todayEvents.length - 1];
+      if (resV18 && resV18.todayEvents.length > 0) {
+        const last1 = resV18.todayEvents[resV18.todayEvents.length - 1];
         const card1 = last1.type === 'ENTRY' ? formatEntrySignal(last1) : formatManageEvent(last1);
-        lines.push(`\n━━━━━━━━━━━━━━━\n⚡ <b>Bugünün Son [1dk Pro+ v16] Sinyali:</b>\n${card1}`);
+        lines.push(`\n━━━━━━━━━━━━━━━\n🚀 <b>Bugünün Son [1dk Roket v18] Sinyali:</b>\n${card1}`);
       }
       await sendTelegramMessage(token, chatId, lines.join('\n'));
       return res.status(200).json({
         ok: true,
         cmd: 'tara',
         eventsV13: resV13.todayEvents.length,
-        eventsV16: resV16 ? resV16.todayEvents.length : 0,
+        eventsV18: resV18 ? resV18.todayEvents.length : 0,
       });
     }
 
