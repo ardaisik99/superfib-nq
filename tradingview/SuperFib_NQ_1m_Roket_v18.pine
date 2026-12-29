@@ -19,7 +19,7 @@ strategy("SuperFib 1m", shorttitle="SuperFib 1m", overlay=true, initial_capital=
 // ============================================================================
 
 const string G_SF    = "1. NQ/NDX SuperFib + Haftalık CBOE:VXN EM Füzyonu"
-string i_sfSrcMode   = input.string("Otomatik Resmi Endeks (NASDAQ:NDX)", "SuperFib Veri Kaynağı", options=["Otomatik Resmi Endeks (NASDAQ:NDX)", "TVC:NDX (TradingView Endeks)", "Grafik Sembolü (Broker Verisi)"], group=G_SF, display=display.none)
+string i_sfSrcMode   = input.string("TVC:NDX (Canlı Ücretsiz Endeks — Önerilen)", "SuperFib Veri Kaynağı", options=["TVC:NDX (Canlı Ücretsiz Endeks — Önerilen)", "Otomatik Resmi Endeks (NASDAQ:NDX)", "Grafik Sembolü (Broker Verisi)"], group=G_SF, display=display.none)
 string i_recalcFreq  = input.string("Haftalık (Ultra Hızlı — Önerilen)", "Bölge Yenileme Sıklığı", options=["Haftalık (Ultra Hızlı — Önerilen)", "Günlük (Detaylı)"], group=G_SF, display=display.none)
 float  i_minScore    = input.float(3.0, "Minimum SuperFib Bölge Skoru", minval=1.0, maxval=12.0, step=0.5, group=G_SF, display=display.none)
 int    i_maxRank     = input.int(24, "Taranacak En Güçlü Bölge (Top N)", minval=4, maxval=32, step=1, group=G_SF, display=display.none)
@@ -83,8 +83,9 @@ f_resolve_source(string modeStr) =>
     string tk    = str.upper(syminfo.ticker)
     string ds    = str.upper(syminfo.description)
     bool isFutNq = str.contains(tk, "NQ1") or str.contains(tk, "NQ2") or str.contains(tk, "MNQ") or tk == "NQ" or str.startswith(tk, "NQH") or str.startswith(tk, "NQM") or str.startswith(tk, "NQU") or str.startswith(tk, "NQZ") or str.contains(ds, "E-MINI NASDAQ")
-    if modeStr == "TVC:NDX (TradingView Endeks)"
-        res := "TVC:NDX"
+    if modeStr == "TVC:NDX (Canlı Ücretsiz Endeks — Önerilen)"
+        if not isFutNq
+            res := "TVC:NDX"
     else if modeStr == "Otomatik Resmi Endeks (NASDAQ:NDX)"
         if not isFutNq
             res := "NASDAQ:NDX"

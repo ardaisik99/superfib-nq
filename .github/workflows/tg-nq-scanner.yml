@@ -1,4 +1,4 @@
-name: SuperFib NQ Dual-Engine (5m v13 + 1m Roket v18) Live Session Runner
+name: SuperFib 1m Fast Live Session Runner
 
 on:
   schedule:
@@ -21,7 +21,6 @@ on:
 
 concurrency:
   group: tg-nq-live-session
-  # Never kill an already-running healthy scanner when a delayed backup cron arrives!
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
-      - name: Continuous 60s Instant Dual Scanner (5m Live Forming + 1m Roket v18)
+      - name: High-Speed 15s SuperFib 1m Scanner (:04/:13/:28/:44s Sync)
         env:
           TG_WEBHOOK_SECRET: ${{ secrets.TG_WEBHOOK_SECRET }}
           MAX_MINUTES: ${{ github.event.inputs.max_minutes || '330' }}
@@ -44,15 +43,13 @@ jobs:
           HARD_WALL_SEC=$(( 345 * 60 ))
           MAX_ACTIVE_SEC=$(( MAX_MINUTES * 60 ))
           ACTIVE_START_EPOCH=0
-          LAST_1M_MS=0
           SEEN_IDS=""
           PASS=0
 
           INIT_NY_MIN=$(TZ="America/New_York" date +'%H %M' | awk '{print ($1+0)*60 + ($2+0)}')
           INIT_NY_DOW=$(TZ="America/New_York" date +'%u')
-          echo "Runner booted: NY dow=${INIT_NY_DOW}, min=${INIT_NY_MIN}, event=${EVENT_NAME}"
+          echo "SuperFib 1m runner booted: NY dow=${INIT_NY_DOW}, min=${INIT_NY_MIN}, event=${EVENT_NAME}"
 
-          # Exit immediately on weekends or if an off-peak scheduled probe ran way before 07:30 ET (no backlog)
           if [ "$EVENT_NAME" = "schedule" ]; then
             if [ "$INIT_NY_DOW" -gt 5 ]; then
               echo "Weekend in New York. Exiting cleanly."
@@ -64,7 +61,7 @@ jobs:
             fi
           fi
 
-          echo "Starting continuous 60s instant dual scanner (5m live + 1m v18, max active ${MAX_MINUTES} min)..."
+          echo "Starting 15s high-speed SuperFib 1m live scanner (max active ${MAX_MINUTES} min)..."
 
           while true; do
             NOW_EPOCH=$(date +%s)
@@ -82,7 +79,7 @@ jobs:
             if [ "$NY_MIN_DAY" -lt 570 ]; then
               NY_CLK_PRE=$(TZ="America/New_York" date +'%H:%M:%S')
               echo "[${NY_CLK_PRE} ET | Pre-Market ${NY_MIN_DAY}m] Waiting for 09:30 ET..."
-              sleep 60
+              sleep 30
               continue
             fi
 
@@ -97,44 +94,49 @@ jobs:
 
             PASS=$(( PASS + 1 ))
 
-            # ALWAYS scan BOTH 5m v13 (live forming bar!) AND 1m Roket v18 EVERY 60 SECONDS!
-            URL="https://superfib-nq.vercel.app/api/tg-scan?key=${TG_WEBHOOK_SECRET}&strategy=all&window=3&window1m=2"
-            if [ "$LAST_1M_MS" -gt 0 ] 2>/dev/null; then
-              URL="${URL}&since_ms=${LAST_1M_MS}"
-            fi
+            URL="https://superfib-nq.vercel.app/api/tg-scan?key=${TG_WEBHOOK_SECRET}&strategy=1m&window1m=2.5"
             if [ -n "$SEEN_IDS" ]; then
               URL="${URL}&skip_ids=${SEEN_IDS}"
             fi
 
-            RESP=$(curl -fsS --max-time 25 "$URL" || echo '{"ok":false}')
+            RESP=$(curl -fsS --max-time 15 "$URL" || echo '{"ok":false}')
             SENT_CNT=$(echo "$RESP" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.sentCount??0);}catch{console.log(-1);}" 2>/dev/null || echo -1)
-            NEW_MS=$(echo "$RESP" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.latest1mCloseMs||0);}catch{console.log(0);}" 2>/dev/null || echo 0)
             NEW_IDS=$(echo "$RESP" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log((d.sent||[]).map(x=>x.id).join(','));}catch{console.log('');}" 2>/dev/null || echo '')
-            BAR_ET=$(echo "$RESP" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(((d.v13&&d.v13.latestClosedBarET)||'?')+'/'+((d.v18_1m&&d.v18_1m.latestClosedBarET)||'?'));}catch{console.log('?');}" 2>/dev/null || echo '?')
+            BAR_ET=$(echo "$RESP" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log((d.v18_1m&&d.v18_1m.latestClosedBarET)||'?');}catch{console.log('?');}" 2>/dev/null || echo '?')
 
-            if [ "$NEW_MS" -gt 0 ] 2>/dev/null; then
-              LAST_1M_MS="$NEW_MS"
-            fi
             if [ -n "$NEW_IDS" ]; then
               if [ -n "$SEEN_IDS" ]; then
                 SEEN_IDS="${SEEN_IDS},${NEW_IDS}"
               else
                 SEEN_IDS="${NEW_IDS}"
               fi
-              SEEN_IDS=$(echo "$SEEN_IDS" | tr ',' '\n' | tail -n 20 | paste -sd ',' -)
+              SEEN_IDS=$(echo "$SEEN_IDS" | tr ',' '\n' | tail -n 35 | paste -sd ',' -)
             fi
 
-            NY_CLK=$(TZ="America/New_York" date +'%H:%M:%S')
-            echo "[${NY_CLK} ET | Pass ${PASS} | ALL] bars=${BAR_ET} sent=${SENT_CNT}"
+            if [ "$SENT_CNT" -gt 0 ] 2>/dev/null || [ $(( PASS % 4 )) -eq 1 ]; then
+              NY_CLK=$(TZ="America/New_York" date +'%H:%M:%S')
+              echo "[${NY_CLK} ET | Pass ${PASS} | 1m] bar=${BAR_ET} sent=${SENT_CNT}"
+            fi
             if [ "$SENT_CNT" -gt 0 ] 2>/dev/null; then
               echo "  -> DELIVERED: $RESP"
             fi
 
+            # Align to :04, :13, :28, :44 seconds past each minute (<4s entry latency + instant intrabar TP/SL!)
             NOW_SEC=$(date +%S | sed 's/^0*//')
             NOW_SEC=${NOW_SEC:-0}
-            WAIT_SEC=$(( (62 - NOW_SEC) % 60 ))
-            if [ "$WAIT_SEC" -lt 8 ]; then
-              WAIT_SEC=$(( WAIT_SEC + 60 ))
+            if [ "$NOW_SEC" -lt 4 ]; then
+              WAIT_SEC=$(( 4 - NOW_SEC ))
+            elif [ "$NOW_SEC" -lt 13 ]; then
+              WAIT_SEC=$(( 13 - NOW_SEC ))
+            elif [ "$NOW_SEC" -lt 28 ]; then
+              WAIT_SEC=$(( 28 - NOW_SEC ))
+            elif [ "$NOW_SEC" -lt 44 ]; then
+              WAIT_SEC=$(( 44 - NOW_SEC ))
+            else
+              WAIT_SEC=$(( 64 - NOW_SEC ))
+            fi
+            if [ "$WAIT_SEC" -lt 2 ]; then
+              WAIT_SEC=2
             fi
             sleep "$WAIT_SEC"
           done

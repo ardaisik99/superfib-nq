@@ -124,11 +124,10 @@ export async function scanNqV18_1mRoketLive({
 } = {}) {
   const nowMs = now.getTime();
   const ocSnapshots = loadWeeklyOptionChartsSnapshots();
-  const [ndxDS, vxnS, ndx1S, nq1S, ocLiveNdx] = await Promise.all([
+  const [ndxDS, vxnS, ndx1S, ocLiveNdx] = await Promise.all([
     fetchDailySeries('^NDX', 'INDEX', { forceRefresh: false }),
     fetchDailySeries('^VXN', 'INDEX', { forceRefresh: false }).catch(() => null),
-    fetchIntradaySeries('^NDX', '1m', '5d', { forceRefresh: true }),
-    fetchIntradaySeries('NQ=F', '1m', '5d', { forceRefresh: true }).catch(() => null),
+    fetchIntradaySeries('^NDX', '1m', '7d', { forceRefresh: true }),
     fetchOptionChartsExpectedMove('^NDX', { forceRefresh: false }).catch(() => null),
   ]);
 
@@ -136,61 +135,41 @@ export async function scanNqV18_1mRoketLive({
   const vxnD = vxnS ? normalizeDailyBars(vxnS.bars, 'INDEX', now).completed : null;
 
   const rawNdxBars = ndx1S.bars || [];
-  const rawNqBars = nq1S?.bars || [];
   const liveNdxLast = rawNdxBars[rawNdxBars.length - 1] || null;
-  const liveNqLast = rawNqBars[rawNqBars.length - 1] || null;
+  const liveNqLast = null;
+  const currentBasis = 0;
 
-  const ndxByKey = new Map();
-  for (const b of rawNdxBars) ndxByKey.set(`${b.date}_${b.timeET}`, b);
-  const nqByKey = new Map();
-  for (const b of rawNqBars) nqByKey.set(`${b.date}_${b.timeET}`, b);
-
-  // Causal median basis (NQ=F - ^NDX) from recent overlapping 1m bars
-  const basisSamples = [];
-  for (const nb of rawNdxBars.slice(-240)) {
-    const match = nqByKey.get(`${nb.date}_${nb.timeET}`);
-    if (match) basisSamples.push(match.close - nb.close);
-  }
-  basisSamples.sort((a, b) => a - b);
-  const currentBasis = basisSamples.length >= 5 ? basisSamples[Math.floor(basisSamples.length / 2)] : 0;
-
-  // Merge strictly CLOSED 1m bars (bar close = (timestamp + 60) * 1000 <= nowMs - 500)
+  // Pure RTH ^NDX 1m bars (09:30-16:00 ET) — 100% identical to TradingView Free real-time TVC:NDX 1m!
+  // Closed 1m bars drive indicators & entries; live forming 1m bar drives instant intrabar TP1/TP2/SL exits!
   const mergedMap = new Map();
-  for (const qb of rawNqBars) {
-    if ((qb.timestamp + 60) * 1000 > nowMs - 500) continue;
-    const key = `${qb.date}_${qb.timeET}`;
-    const ex = ndxByKey.get(key);
-    if (ex) {
-      mergedMap.set(key, { ...ex });
-    } else if (basisSamples.length >= 5) {
-      mergedMap.set(key, {
-        ...qb,
-        open: Number((qb.open - currentBasis).toFixed(2)),
-        high: Number((qb.high - currentBasis).toFixed(2)),
-        low: Number((qb.low - currentBasis).toFixed(2)),
-        close: Number((qb.close - currentBasis).toFixed(2)),
-      });
-    }
-  }
+  let formingBar = null;
   for (const nb of rawNdxBars) {
-    if ((nb.timestamp + 60) * 1000 > nowMs - 500) continue;
-    mergedMap.set(`${nb.date}_${nb.timeET}`, { ...nb });
+    const isClosed = (nb.timestamp + 60) * 1000 <= nowMs - 300;
+    if (isClosed) {
+      mergedMap.set(`${nb.date}_${nb.timeET}`, { ...nb, isForming: false });
+    } else {
+      formingBar = { ...nb, isForming: true };
+    }
   }
 
   const closedBars = Array.from(mergedMap.values()).sort((a, b) => a.timestamp - b.timestamp);
   if (closedBars.length < 200) {
     throw new Error('Yeterli kapalı 1 dakikalık NDX mumu bulunamadı.');
   }
+  const latestBar = closedBars[closedBars.length - 1];
+  const latestBarCloseMs = (latestBar.timestamp + 60) * 1000;
+  const allEvalBars =
+    formingBar && formingBar.timestamp > latestBar.timestamp
+      ? [...closedBars, formingBar]
+      : closedBars;
 
   const barsByDay = new Map();
-  for (const b of closedBars) {
+  for (const b of allEvalBars) {
     if (!barsByDay.has(b.date)) barsByDay.set(b.date, []);
     barsByDay.get(b.date).push(b);
   }
   const dates = Array.from(barsByDay.keys()).sort();
   const latestDate = dates[dates.length - 1];
-  const latestBar = closedBars[closedBars.length - 1];
-  const latestBarCloseMs = (latestBar.timestamp + 60) * 1000;
 
   // Exact Pine v18 1m indicator states (EMA 50/125/150/450, slopeRef[8], ATR 14)
   let ema50 = null;
@@ -301,58 +280,62 @@ export async function scanNqV18_1mRoketLive({
     let pS = null;
 
     for (let i = 0; i < dayBars.length; i++) {
-      globalBarIdx++;
       const b = dayBars[i];
       const m = minsET(b.timeET);
-      const barCloseMs = (b.timestamp + 60) * 1000;
+      const barCloseMs = b.isForming ? nowMs : (b.timestamp + 60) * 1000;
 
-      const tr = prevC === null ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - prevC), Math.abs(b.low - prevC));
-      atr14 = atr14 === null ? tr : (atr14 * 13 + tr) / 14;
-      ema50 = ema50 === null ? b.close : b.close * k50 + ema50 * (1 - k50);
-      ema125 = ema125 === null ? b.close : b.close * k125 + ema125 * (1 - k125);
-      ema150 = ema150 === null ? b.close : b.close * k150 + ema150 * (1 - k150);
-      ema450 = ema450 === null ? b.close : b.close * k450 + ema450 * (1 - k450);
-
-      ema50Hist.push(ema50);
-      if (ema50Hist.length > 9) ema50Hist.shift();
-
-      if (m >= 570 && !resetNyDone) {
-        twapSum = 0;
-        twapCnt = 0;
-        resetNyDone = true;
-      }
-      let twapVal = b.close;
-      if (m >= 570 && m <= 925) {
-        twapSum += (b.high + b.low + b.close) / 3;
-        twapCnt += 1;
-        twapVal = twapSum / twapCnt;
-        if (isToday) {
-          latestTwap = twapVal;
-          latestTwapCnt = twapCnt;
-        }
-      }
-
-      if (m >= 570 && m <= 598) {
-        ibHi = ibHi === null ? b.high : Math.max(ibHi, b.high);
-        ibLo = ibLo === null ? b.low : Math.min(ibLo, b.low);
-      }
-
-      if (i >= 2 && m >= 510 && m <= 925) {
-        const b2 = dayBars[i - 2];
-        if (b.low > b2.high && b.low - b2.high >= atr14 * 0.25) {
-          bullFvgs.push({ lo: b2.high, hi: b.low, bar: i });
-          if (bullFvgs.length > 5) bullFvgs.shift();
-        }
-        if (b.high < b2.low && b2.low - b.high >= atr14 * 0.25) {
-          bearFvgs.push({ lo: b.high, hi: b2.low, bar: i });
-          if (bearFvgs.length > 5) bearFvgs.shift();
-        }
-        bullFvgs = bullFvgs.filter((g) => i - g.bar <= 60 && b.close >= g.lo - atr14 * 0.30);
-        bearFvgs = bearFvgs.filter((g) => i - g.bar <= 60 && b.close <= g.hi + atr14 * 0.30);
-      }
-
+      // Live forming 1m bar ONLY checks active position intrabar TP1/TP2/LOCK_EXIT/SL (zero indicator/entry repaint!)
+      let twapVal = latestTwap ?? b.close;
       const prevBar = i > 0 ? dayBars[i - 1] : null;
-      prevC = b.close;
+      if (!b.isForming) {
+        globalBarIdx++;
+        const tr = prevC === null ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - prevC), Math.abs(b.low - prevC));
+        atr14 = atr14 === null ? tr : (atr14 * 13 + tr) / 14;
+        ema50 = ema50 === null ? b.close : b.close * k50 + ema50 * (1 - k50);
+        ema125 = ema125 === null ? b.close : b.close * k125 + ema125 * (1 - k125);
+        ema150 = ema150 === null ? b.close : b.close * k150 + ema150 * (1 - k150);
+        ema450 = ema450 === null ? b.close : b.close * k450 + ema450 * (1 - k450);
+
+        ema50Hist.push(ema50);
+        if (ema50Hist.length > 9) ema50Hist.shift();
+
+        if (m >= 570 && !resetNyDone) {
+          twapSum = 0;
+          twapCnt = 0;
+          resetNyDone = true;
+        }
+        twapVal = b.close;
+        if (m >= 570 && m <= 925) {
+          twapSum += (b.high + b.low + b.close) / 3;
+          twapCnt += 1;
+          twapVal = twapSum / twapCnt;
+          if (isToday) {
+            latestTwap = twapVal;
+            latestTwapCnt = twapCnt;
+          }
+        }
+
+        if (m >= 570 && m <= 598) {
+          ibHi = ibHi === null ? b.high : Math.max(ibHi, b.high);
+          ibLo = ibLo === null ? b.low : Math.min(ibLo, b.low);
+        }
+
+        if (i >= 2 && m >= 510 && m <= 925) {
+          const b2 = dayBars[i - 2];
+          if (b.low > b2.high && b.low - b2.high >= atr14 * 0.25) {
+            bullFvgs.push({ lo: b2.high, hi: b.low, bar: i });
+            if (bullFvgs.length > 5) bullFvgs.shift();
+          }
+          if (b.high < b2.low && b2.low - b.high >= atr14 * 0.25) {
+            bearFvgs.push({ lo: b.high, hi: b2.low, bar: i });
+            if (bearFvgs.length > 5) bearFvgs.shift();
+          }
+          bullFvgs = bullFvgs.filter((g) => i - g.bar <= 60 && b.close >= g.lo - atr14 * 0.30);
+          bearFvgs = bearFvgs.filter((g) => i - g.bar <= 60 && b.close <= g.hi + atr14 * 0.30);
+        }
+
+        prevC = b.close;
+      }
       if (!prevBar) continue;
 
       // 1) Manage active position (No-Split Roket or Chop-IB Split)
@@ -488,6 +471,9 @@ export async function scanNqV18_1mRoketLive({
         }
         continue;
       }
+
+      // Do NOT open new entries on an unclosed forming 1m bar (matches TradingView calc_on_every_tick=false!)
+      if (b.isForming) continue;
 
       // 2) Evaluate v18 1m Roket 3-Motor signals (09:35-15:15 ET · Power Hour Dahil)
       const inSess = m >= 575 && m <= 915;

@@ -6,8 +6,12 @@ function fmt(v, d = 2) {
 function getEtToTrOffsetHours() {
   try {
     const now = new Date();
-    const nyH = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(now));
-    const trH = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', hour: '2-digit', hourCycle: 'h23' }).format(now));
+    const nyH = Number(
+      new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(now)
+    );
+    const trH = Number(
+      new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', hour: '2-digit', hourCycle: 'h23' }).format(now)
+    );
     return (trH - nyH + 24) % 24;
   } catch {
     return 8;
@@ -19,34 +23,6 @@ function etToTrTime(timeET) {
   const [h, m] = String(timeET).split(':').map(Number);
   const trH = (h + getEtToTrOffsetHours()) % 24;
   return `${String(trH).padStart(2, '0')}:${String(m).padStart(2, '0')} TR`;
-}
-
-function resolveStrategyMeta(ev) {
-  const motStr = String(ev?.motor || '');
-  const isV18 =
-    ev?.strategyId === 'v18_1m' ||
-    ev?.strategyId === 'v16_1m' ||
-    motStr.includes('1m v18') ||
-    motStr.includes('1m v16') ||
-    motStr.includes('1dk') ||
-    motStr.includes('IB_SWP') ||
-    motStr.includes('SF★EM');
-  if (isV18) {
-    return {
-      is1m: true,
-      title: '1dk Roket v18',
-      shortTag: '1dk',
-      defaultLockR: 0.15,
-      defaultTp2R: 2.60,
-    };
-  }
-  return {
-    is1m: false,
-    title: '5dk v13',
-    shortTag: '5dk',
-    defaultLockR: 0.10,
-    defaultTp2R: 2.30,
-  };
 }
 
 export async function sendTelegramMessage(token, chatId, htmlText) {
@@ -72,16 +48,16 @@ export async function sendTelegramMessage(token, chatId, htmlText) {
 }
 
 export function formatEntrySignal(ev) {
-  const meta = resolveStrategyMeta(ev);
   const isLong = ev.dir === 'LONG';
   const badge = isLong ? '🟢 <b>LONG</b>' : '🔴 <b>SHORT</b>';
-  const partPct = ev.partPct != null ? Number(ev.partPct) : (meta.is1m ? 0 : 40);
-  const tp1Note = partPct > 0
-    ? `<i>(%${partPct} kapat · Stop → ${fmt(ev.lockSL)})</i>`
-    : `<i>(Stop → ${fmt(ev.lockSL)})</i>`;
+  const partPct = ev.partPct != null ? Number(ev.partPct) : 0;
+  const tp1Note =
+    partPct > 0
+      ? `<i>(%${partPct} kapat · Stop → ${fmt(ev.lockSL)})</i>`
+      : `<i>(Stop → ${fmt(ev.lockSL)})</i>`;
 
   return [
-    `${badge} — <b>${meta.title}</b>`,
+    `${badge} — <b>SuperFib 1m</b>`,
     `🎯 Giriş: <code>${fmt(ev.entry)}</code>`,
     `🛑 SL: <code>${fmt(ev.sl)}</code>`,
     `✅ TP1: <code>${fmt(ev.tp1)}</code> ${tp1Note}`,
@@ -90,71 +66,66 @@ export function formatEntrySignal(ev) {
 }
 
 export function formatManageEvent(ev) {
-  const meta = resolveStrategyMeta(ev);
-  const partPct = ev.partPct != null ? Number(ev.partPct) : (meta.is1m ? 0 : 40);
+  if (!ev || ev.type === 'EOD') return null;
+  const partPct = ev.partPct != null ? Number(ev.partPct) : 0;
   const dir = ev.dir === 'LONG' ? 'LONG' : 'SHORT';
 
   if (ev.type === 'TP1') {
-    const act = partPct > 0
-      ? `%${partPct} kapat, stopu <code>${fmt(ev.lockSL)}</code> yap`
-      : `Stopu <code>${fmt(ev.lockSL)}</code> yap`;
+    const act =
+      partPct > 0
+        ? `%${partPct} kapat, stopu <code>${fmt(ev.lockSL)}</code> yap`
+        : `Stopu <code>${fmt(ev.lockSL)}</code> yap`;
     return [
-      `✅ <b>TP1 GELDİ — ${dir} (${meta.shortTag})</b>`,
+      `✅ <b>TP1 GELDİ — ${dir}</b>`,
       `🔒 ${act} · TP2: <code>${fmt(ev.tp2)}</code>`,
     ].join('\n');
   }
   if (ev.type === 'TP2') {
     return [
-      `🚀 <b>TP2 VURULDU — ${dir} (${meta.shortTag})</b>`,
+      `🚀 <b>TP2 VURULDU — ${dir}</b>`,
       `💰 Çıkış: <code>${fmt(ev.exitPx)}</code>`,
     ].join('\n');
   }
   if (ev.type === 'LOCK_EXIT') {
     return [
-      `🔒 <b>KÂR KİLİDİ STOP — ${dir} (${meta.shortTag})</b>`,
+      `🔒 <b>KÂR KİLİDİ STOP — ${dir}</b>`,
       `💰 Çıkış: <code>${fmt(ev.exitPx)}</code>`,
     ].join('\n');
   }
   return [
-    `🛑 <b>STOP OLDU — ${dir} (${meta.shortTag})</b>`,
+    `🛑 <b>STOP OLDU — ${dir}</b>`,
     `📍 Çıkış: <code>${fmt(ev.exitPx)}</code>`,
   ].join('\n');
 }
 
-function formatPosLine(label, activePos, todayTrades) {
+function formatPosLine(activePos, todayTrades) {
   const trades = todayTrades || [];
   const daySumR = trades.reduce((acc, t) => acc + t.rNet, 0);
   const sumStr = trades.length
     ? `${trades.length} işlem (${daySumR >= 0 ? '+' : ''}${daySumR.toFixed(2)}R)`
     : 'İşlem yok';
   if (!activePos) {
-    return `⚪ <b>${label}:</b> Açık yok · Bugün: ${sumStr}`;
+    return `⚪ <b>SuperFib 1m:</b> Açık yok · Bugün: ${sumStr}`;
   }
   return [
-    `${activePos.dirLabel === 'LONG' ? '🟢' : '🔴'} <b>${label}: ${activePos.dirLabel}</b> @ <code>${fmt(activePos.entry)}</code>`,
+    `${activePos.dirLabel === 'LONG' ? '🟢' : '🔴'} <b>SuperFib 1m: ${activePos.dirLabel}</b> @ <code>${fmt(activePos.entry)}</code>`,
     `  SL: <code>${fmt(activePos.activeSL)}</code> · TP1: <code>${fmt(activePos.tp1)}</code> · TP2: <code>${fmt(activePos.tp2)}</code>`,
   ].join('\n');
 }
 
-export function formatStatusSnapshot(resV13, resV18 = null) {
-  const s = resV13.snapshot;
-  const v13Block = formatPosLine('5dk v13', s.activePos, s.todayTrades);
-  const v18Block = resV18?.snapshot
-    ? '\n' + formatPosLine('1dk Roket v18', resV18.snapshot.activePos, resV18.snapshot.todayTrades)
-    : '';
-  const timeTxt = resV18?.latestClosedBarET
-    ? `${resV18.latestClosedBarET} ET (${etToTrTime(resV18.latestClosedBarET)})`
-    : `${resV13.latestClosedBarET} ET (${etToTrTime(resV13.latestClosedBarET)})`;
-
+export function formatStatusSnapshot(resMain, resAlt = null) {
+  const r = resAlt?.snapshot ? resAlt : resMain;
+  const s = r.snapshot;
+  const timeTxt = `${r.latestClosedBarET} ET (${etToTrTime(r.latestClosedBarET)})`;
   const emNote = s.emPts
     ? ` · EM: ±<code>${fmt(s.emPts, 1)}</code> (${s.emSource || 'OptionCharts'})`
     : '';
 
   return [
-    `📊 <b>SuperFib NQ Durum</b> · 🕒 ${timeTxt}`,
+    `📊 <b>SuperFib 1m Durum</b> · 🕒 ${timeTxt}`,
     `💵 NDX: <code>${fmt(s.ndxPrice)}</code> · PWC: <code>${fmt(s.pwc, 1)}</code> (${s.emPos >= 0 ? '+' : ''}${s.emPos} EM)${emNote}`,
     ``,
-    v13Block + v18Block,
+    formatPosLine(s.activePos, s.todayTrades),
   ].join('\n');
 }
 
@@ -166,38 +137,36 @@ export function formatTvWebhookPayload(rawBody) {
     try {
       data = JSON.parse(rawBody.trim());
     } catch {
-      return `📡 <b>SuperFib NQ Alarm</b>\n<code>${rawBody.slice(0, 500)}</code>`;
+      return `📡 <b>SuperFib 1m</b>\n<code>${rawBody.slice(0, 500)}</code>`;
     }
   }
   if (!data) return null;
 
-  const mot = String(data.motor || 'SuperFib v13');
-  const isV18 = mot.includes('1m v18') || mot.includes('1m v16') || mot.includes('1dk');
   const evType = String(data.event || 'ENTRY').toUpperCase();
   if (evType === 'EOD') return null;
 
   if (evType === 'ENTRY') {
     return formatEntrySignal({
-      strategyId: isV18 ? 'v18_1m' : 'v13_5m',
+      strategyId: 'v18_1m',
       dir: String(data.dir || 'LONG').toUpperCase(),
-      motor: mot,
+      motor: String(data.motor || 'SuperFib 1m'),
       entry: Number(data.entry),
       sl: Number(data.sl),
       tp1: Number(data.tp1),
       lockSL: Number(data.lock),
       tp2: Number(data.tp2),
-      partPct: isV18 ? 0 : 40,
+      partPct: data.partPct != null ? Number(data.partPct) : 0,
     });
   }
   return formatManageEvent({
-    strategyId: isV18 ? 'v18_1m' : 'v13_5m',
+    strategyId: 'v18_1m',
     type: evType,
     dir: String(data.dir || '').toUpperCase(),
-    motor: mot,
+    motor: String(data.motor || 'SuperFib 1m'),
     entry: Number(data.entry),
     exitPx: Number(data.exit || data.price),
     lockSL: Number(data.lock),
     tp2: Number(data.tp2 || data.exit),
-    partPct: isV18 ? 0 : 40,
+    partPct: data.partPct != null ? Number(data.partPct) : 0,
   });
 }
