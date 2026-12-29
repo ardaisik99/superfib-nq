@@ -102,3 +102,32 @@ export function matchOptionExpForFriday(expirations, fridayDateStr) {
 
   return null;
 }
+
+/**
+ * Look up a locked weekly OptionCharts.io snapshot for a given symbol & weekKey/fridayDate.
+ * Ensures the weekly EM stays anchored to the week's official OptionCharts.io value all week long
+ * instead of decaying to 0-DTE on Thursday/Friday.
+ */
+export function matchLockedOptionChartsWeek(weeklySnapshots, symbol, weekKey, fridayDateStr) {
+  if (!weeklySnapshots || !weeklySnapshots.weeks || !symbol) return null;
+  const mapping = OPTIONCHARTS_SYMBOL_MAP[symbol];
+  if (!mapping) return null;
+
+  let weekEntry = weekKey ? weeklySnapshots.weeks[weekKey] : null;
+  if (!weekEntry && fridayDateStr) {
+    weekEntry = Object.values(weeklySnapshots.weeks).find((w) => w?.fridayDate === fridayDateStr) || null;
+  }
+  if (!weekEntry || !weekEntry.symbols) return null;
+
+  const row = weekEntry.symbols[mapping.ocSymbol];
+  if (!row || !Number.isFinite(Number(row.emDollars)) || Number(row.emDollars) <= 0) return null;
+
+  return {
+    ...row,
+    ocSymbol: mapping.ocSymbol,
+    usePctScaling: mapping.usePctScaling,
+    label: mapping.label,
+    capturedAt: weekEntry.capturedAt || null,
+    isWeeklyLocked: true,
+  };
+}

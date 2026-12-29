@@ -420,10 +420,21 @@ f_calc_hv20_em(array<float> dCs, float pwcPx) =>
             res := pwcPx * (annVol / math.sqrt(52.0)) * 0.85
     res
 
-f_compute_weekly_em(float pwcPx, float ivPx, bool useIvIdx, array<float> dCs, float manualEm) =>
+f_optioncharts_em(int dtId, float pwcPx, bool isSpotIdx) =>
+    // AUTO_OPTIONCHARTS_EM_START
+    float ocRes = na
+    if dtId >= 20261228 and dtId <= 20270101 // 2026-W53 OptionCharts ^NDX (2026-12-31)
+        ocRes := isSpotIdx ? 342.75 : pwcPx * (1.2300 / 100.0)
+    // AUTO_OPTIONCHARTS_EM_END
+    ocRes
+
+f_compute_weekly_em(float pwcPx, float ivPx, bool useIvIdx, array<float> dCs, float manualEm, int dtId, bool isSpotIdx) =>
     float outEm = 0.0
+    float ocEm  = not na(pwcPx) and pwcPx > 0.0 ? f_optioncharts_em(dtId, pwcPx, isSpotIdx) : na
     if manualEm > 0.0
         outEm := manualEm
+    else if not na(ocEm) and ocEm > 0.0
+        outEm := ocEm
     else if not na(pwcPx) and pwcPx > 0.0
         if useIvIdx and not na(ivPx) and ivPx > 5.0 and ivPx < 120.0
             outEm := pwcPx * (ivPx / 100.0) / math.sqrt(52.0) * 0.80
@@ -744,7 +755,7 @@ if newChartDay
 
 // Haftalık EM'yi her haftanın başında (Cuma kapanış PWC + VXN ile) sabitle — hafta içi oynamaz!
 if not na(effPwc) and (newEmWeek or curWeeklyEm <= 0.0)
-    curWeeklyEm := f_compute_weekly_em(effPwc, effIvPrev, emUseIv, effDC, i_manualEm)
+    curWeeklyEm := f_compute_weekly_em(effPwc, effIvPrev, emUseIv, effDC, i_manualEm, nyDateId, sfSeedFam == 1)
     lastEmWeek  := sfWeekKey
 
 // İşlem motoru için %100 SIFIR LOOK-AHEAD SuperFib bölge güncellemesi (DERİN ve Standart %100 eşit!)
@@ -1309,7 +1320,7 @@ bool  isWkPrev = barstate.islast and i_previewNext and not na(wPack) and not na(
 if isWkPrev
     dispPwc := wPack.curC
     dispIv  := (not na(ivWeekCur) and ivWeekCur > 5.0) ? ivWeekCur : effIvPrev
-float dispEm = isWkPrev ? f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm) : (curWeeklyEm > 0.0 ? curWeeklyEm : f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm))
+float dispEm = isWkPrev ? f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm, nyDateId, sfSeedFam == 1) : (curWeeklyEm > 0.0 ? curWeeklyEm : f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm, nyDateId, sfSeedFam == 1))
 
 if barstate.islast and bar_index != drawBar
     drawBar := bar_index

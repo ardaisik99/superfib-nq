@@ -1,0 +1,55 @@
+name: Weekly OptionCharts.io EM Auto-Updater
+
+on:
+  schedule:
+    # Friday 21:45 UTC (16:45 ET, after Friday close -> capture upcoming week's full OptionCharts EM)
+    - cron: '45 21 * * 5'
+    # Sunday 22:15 UTC (17:15 ET, pre-Globex confirmation)
+    - cron: '15 22 * * 0'
+    # Monday 12:35 UTC (07:35 ET, final pre-NY-open lock)
+    - cron: '35 12 * * 1'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force overwrite current week locked OptionCharts EM (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: optioncharts-weekly-em
+  cancel-in-progress: false
+
+jobs:
+  update_em:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch & lock weekly OptionCharts.io Expected Move (Site + Bot + Pine)
+        run: |
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            node scripts/update-weekly-optioncharts-em.js --force
+          else
+            node scripts/update-weekly-optioncharts-em.js
+          fi
+
+      - name: Commit & push updated OptionCharts weekly EM
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/data/optioncharts_weekly_em.json client/public/data/optioncharts_weekly_em.json tradingview/*.pine client/src/utils/pineStrategyGenerator.ts || true
+          if git diff --cached --quiet; then
+            echo "No weekly OptionCharts EM changes to commit."
+          else
+            git commit -m "chore(em): auto-update weekly OptionCharts.io Expected Move"
+            git push
+          fi

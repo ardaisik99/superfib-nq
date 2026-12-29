@@ -20,7 +20,7 @@
 
 import { getWeekInfo, isWeekCompleted, toNewYorkParts } from './bars.js';
 import { roundPrice } from './projections.js';
-import { matchOptionExpForFriday } from './optionsEmPure.js';
+import { matchOptionExpForFriday, matchLockedOptionChartsWeek } from './optionsEmPure.js';
 import { matchEmWeekForFriday } from './emWeekPure.js';
 
 const TR_WEEKDAYS = {
@@ -225,8 +225,9 @@ export function computeWeeklyFramework({
   allDailyBars = [],
   hourlyBars = [],
   volBars = [],
-  emWeekData = null, // Primary live weekly EM + PWC board from https://em-week.vercel.app/
-  optionsEmData = null, // Secondary live OptionCharts.io real options-chain expirations
+  emWeekData = null, // Secondary fallback board from https://em-week.vercel.app/
+  optionsEmData = null, // Primary live OptionCharts.io real options-chain expirations
+  weeklyOptionChartsSnapshots = null, // Primary locked weekly OptionCharts.io snapshots
   instrument,
   selectedWeekKey = null,
   startDate = '2024-01-01',
@@ -278,16 +279,27 @@ export function computeWeeklyFramework({
   const decimals = instrument?.decimals ?? 2;
   const hourlyTransitions = buildHourlyTransitionMap(hourlyBars, instType);
 
-  // Check primary live em-week.vercel.app match for this week (includes exact PWC + EM!)
-  const matchedEmWeek = matchEmWeekForFriday(
-    emWeekData,
+  // Check primary OptionCharts.io weekly EM (locked weekly snapshot first, then live OptionCharts.io)
+  const matchedLockedOc = matchLockedOptionChartsWeek(
+    weeklyOptionChartsSnapshots,
     instrument?.symbol,
+    targetWeekMeta.weekKey,
     targetWeekMeta.fridayDate
   );
+  const matchedLiveOc =
+    !matchedLockedOc && optionsEmData && optionsEmData.expirations?.length > 0
+      ? matchOptionExpForFriday(optionsEmData.expirations, targetWeekMeta.fridayDate)
+      : null;
+  const hasOptionChartsMatch = Boolean(matchedLockedOc || matchedLiveOc);
+
+  // Secondary fallback: em-week.vercel.app (only used when OptionCharts.io does not cover this week/symbol)
+  const matchedEmWeek = !hasOptionChartsMatch
+    ? matchEmWeekForFriday(emWeekData, instrument?.symbol, targetWeekMeta.fridayDate)
+    : null;
 
   // --- 1. PWC (Previous Week Close) ---
-  // When em-week.vercel.app covers this week & instrument, use its exact PWC anchor (e.g. NDX 26,312.85 / SPX 7,066.17)
-  // so PWC and EM Top / Bottom / ±0.5 match https://em-week.vercel.app/ to the exact penny!
+  // Uses official Friday close (prevWeekLastBar) when OptionCharts.io or Yahoo drives EM;
+  // falls back to em-week.vercel.app anchor only when em-week fallback is active.
   const pwcRawBase = matchedEmWeek
     ? matchedEmWeek.pwcRaw
     : prevWeekLastBar
@@ -344,6 +356,30 @@ export function computeWeeklyFramework({
       formulaUsed = 'Manuel Sabit Puan';
       sourceType = 'manual';
       isManual = true;
+    } else if (matchedLockedOc) {
+      emPoints = matchedLockedOc.usePctScaling
+        ? pwc.price * (matchedLockedOc.emPct / 100)
+        : matchedLockedOc.emDollars;
+      ivPct = matchedLockedOc.ivPct;
+      ivDate = matchedLockedOc.expDate;
+      optionExpDate = matchedLockedOc.expDate;
+      sourceType = 'options_chain';
+      sourceLabel = `OptionCharts.io Haftalık Opsiyon Zinciri (${matchedLockedOc.ocSymbol} · Vade: ${matchedLockedOc.expDate} · ${matchedLockedOc.expType} · IV %${matchedLockedOc.ivPct})`;
+      formulaUsed = matchedLockedOc.usePctScaling
+        ? `PWC × OptionCharts EM (%${matchedLockedOc.emPct})`
+        : `OptionCharts ATM Straddle (±$${matchedLockedOc.emDollars})`;
+    } else if (matchedLiveOc) {
+      emPoints = optionsEmData.usePctScaling
+        ? pwc.price * (matchedLiveOc.emPct / 100)
+        : matchedLiveOc.emDollars;
+      ivPct = matchedLiveOc.ivPct;
+      ivDate = matchedLiveOc.expDate;
+      optionExpDate = matchedLiveOc.expDate;
+      sourceType = 'options_chain';
+      sourceLabel = `OptionCharts.io Canlı Opsiyon Zinciri (${optionsEmData.ocSymbol} · Vade: ${matchedLiveOc.expDate} · ${matchedLiveOc.expType} · IV %${matchedLiveOc.ivPct})`;
+      formulaUsed = optionsEmData.usePctScaling
+        ? `PWC × OptionCharts EM (%${matchedLiveOc.emPct})`
+        : `OptionCharts ATM Straddle (±$${matchedLiveOc.emDollars})`;
     } else if (matchedEmWeek) {
       emPoints = matchedEmWeek.emRaw;
       ivPct = matchedEmWeek.ivPct;
@@ -356,24 +392,6 @@ export function computeWeeklyFramework({
       formulaUsed = `em-week.vercel.app PWC (${Number(matchedEmWeek.pwcRaw.toFixed(decimals))}) ± ${Number(
         matchedEmWeek.emRaw.toFixed(2)
       )}`;
-    } else if (optionsEmData && optionsEmData.expirations?.length > 0) {
-      const matchedOpt = matchOptionExpForFriday(
-        optionsEmData.expirations,
-        targetWeekMeta.fridayDate
-      );
-      if (matchedOpt) {
-        emPoints = optionsEmData.usePctScaling
-          ? pwc.price * (matchedOpt.emPct / 100)
-          : matchedOpt.emDollars;
-        ivPct = matchedOpt.ivPct;
-        ivDate = matchedOpt.expDate;
-        optionExpDate = matchedOpt.expDate;
-        sourceType = 'options_chain';
-        sourceLabel = `OptionCharts Gerçek Opsiyon Zinciri (${optionsEmData.ocSymbol} · Vade: ${matchedOpt.expDate} · ${matchedOpt.expType} · IV %${matchedOpt.ivPct})`;
-        formulaUsed = optionsEmData.usePctScaling
-          ? `PWC × Opsiyon EM (%${matchedOpt.emPct})`
-          : `Opsiyon ATM Straddle (±$${matchedOpt.emDollars})`;
-      }
     }
 
     if (emPoints === null && instrument?.volSymbol && volBars && volBars.length > 0) {

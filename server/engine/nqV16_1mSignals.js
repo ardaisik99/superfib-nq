@@ -1,6 +1,12 @@
 import { fetchDailySeries, fetchIntradaySeries } from './yahoo.js';
 import { normalizeDailyBars, buildWeeklyBars, buildMonthlyBars, getWeekInfo } from './bars.js';
 import { computeWeightedSuperFib } from './weighted.js';
+import {
+  fetchOptionChartsExpectedMove,
+  loadWeeklyOptionChartsSnapshots,
+  matchLockedOptionChartsWeek,
+  matchOptionExpForFriday,
+} from './optionsEm.js';
 
 function minsET(t) {
   const [h, m] = String(t || '00:00').split(':').map(Number);
@@ -117,11 +123,13 @@ export async function scanNqV18_1mRoketLive({
   now = new Date(),
 } = {}) {
   const nowMs = now.getTime();
-  const [ndxDS, vxnS, ndx1S, nq1S] = await Promise.all([
+  const ocSnapshots = loadWeeklyOptionChartsSnapshots();
+  const [ndxDS, vxnS, ndx1S, nq1S, ocLiveNdx] = await Promise.all([
     fetchDailySeries('^NDX', 'INDEX', { forceRefresh: false }),
     fetchDailySeries('^VXN', 'INDEX', { forceRefresh: false }).catch(() => null),
     fetchIntradaySeries('^NDX', '1m', '5d', { forceRefresh: true }),
     fetchIntradaySeries('NQ=F', '1m', '5d', { forceRefresh: true }).catch(() => null),
+    fetchOptionChartsExpectedMove('^NDX', { forceRefresh: false }).catch(() => null),
   ]);
 
   const allD = normalizeDailyBars(ndxDS.bars, 'INDEX', now).completed;
@@ -202,6 +210,8 @@ export async function scanNqV18_1mRoketLive({
   let cachedPwc = null;
   let cachedEm = 0;
   let cachedIv = null;
+  let cachedEmSource = 'VXN';
+  let cachedEmExpiry = null;
   let latestDailyMacro = { ema20: null, adx: null };
   let latestTwap = null;
   let latestTwapCnt = 0;
@@ -225,16 +235,32 @@ export async function scanNqV18_1mRoketLive({
     const prevD = priorD[priorD.length - 1];
     const dInfo = computeDailyMacro(priorD);
 
-    const wk = getWeekInfo(date).weekKey;
+    const wkInfo = getWeekInfo(date);
+    const wk = wkInfo.weekKey;
     if (wk !== lastWk || cachedZones.length === 0) {
       const clock = new Date(`${date}T00:00:00Z`);
       const priorW = buildWeeklyBars(priorD, 'INDEX', clock).completed;
       const priorM = buildMonthlyBars(priorD, clock).completed;
       const prevW = priorW[priorW.length - 1];
       cachedPwc = prevW?.close || prevD.close;
-      const emRes = calcWeeklyVxnEM(priorD, cachedPwc, vxnD, prevW?.endDate || prevD.date);
-      cachedEm = emRes.emPts;
-      cachedIv = emRes.iv;
+      const ocLocked = matchLockedOptionChartsWeek(ocSnapshots, '^NDX', wk, wkInfo.fridayDate);
+      const ocMatched =
+        ocLocked ||
+        (ocLiveNdx?.expirations?.length
+          ? matchOptionExpForFriday(ocLiveNdx.expirations, wkInfo.fridayDate)
+          : null);
+      if (ocMatched && ocMatched.emDollars > 0) {
+        cachedEm = ocMatched.emDollars;
+        cachedIv = ocMatched.ivPct ?? null;
+        cachedEmSource = ocLocked ? 'OptionCharts' : 'OptionCharts Canlı';
+        cachedEmExpiry = ocMatched.expDate || null;
+      } else {
+        const emRes = calcWeeklyVxnEM(priorD, cachedPwc, vxnD, prevW?.endDate || prevD.date);
+        cachedEm = emRes.emPts;
+        cachedIv = emRes.iv;
+        cachedEmSource = 'VXN';
+        cachedEmExpiry = null;
+      }
       const wt = computeWeightedSuperFib({
         dailyBars: priorD,
         weeklyBars: priorW,
@@ -735,7 +761,9 @@ export async function scanNqV18_1mRoketLive({
       nqPrice: liveNqLast ? Number(liveNqLast.close.toFixed(2)) : null,
       basis: Number(currentBasis.toFixed(1)),
       pwc: cachedPwc ? Number(cachedPwc.toFixed(2)) : null,
-      emPts: cachedEm ? Number(cachedEm.toFixed(1)) : null,
+      emPts: cachedEm ? Number(cachedEm.toFixed(2)) : null,
+      emSource: cachedEmSource,
+      emExpiry: cachedEmExpiry,
       emPos: latestEmPos,
       vxn: cachedIv ? Number(cachedIv.toFixed(1)) : null,
       dailyEma20: latestDailyMacro.ema20,

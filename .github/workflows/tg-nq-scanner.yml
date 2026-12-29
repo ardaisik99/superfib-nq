@@ -2,19 +2,27 @@ name: SuperFib NQ Dual-Engine (5m v13 + 1m Roket v18) Live Session Runner
 
 on:
   schedule:
-    - cron: '20 13 * * 1-5'
-    - cron: '15 14 * * 1-5'
-    - cron: '40 18 * * 1-5'
+    # Off-peak anti-delay probes (exit in 2s if no backlog; catch 09:30 ET open if GitHub delays 4–8h!)
+    - cron: '13 06 * * 1-5'
+    - cron: '17 09 * * 1-5'
+    # Shift 1 — Pre-market & NY Open (09:30 ET -> ~14:15 ET)
+    - cron: '07 12 * * 1-5'
+    - cron: '23 13 * * 1-5'
+    - cron: '11 14 * * 1-5'
+    # Shift 2 — Midday & Power Hour seamless relay (~13:00 ET -> 16:05 ET)
+    - cron: '37 16 * * 1-5'
+    - cron: '19 18 * * 1-5'
   workflow_dispatch:
     inputs:
       max_minutes:
-        description: 'Max live monitoring minutes (default 330 = full session until 16:05 ET)'
+        description: 'Max live monitoring minutes (default 330 = full shift)'
         required: false
         default: '330'
 
 concurrency:
   group: tg-nq-live-session
-  cancel-in-progress: true
+  # Never kill an already-running healthy scanner when a delayed backup cron arrives!
+  cancel-in-progress: false
 
 jobs:
   live_session:
@@ -25,25 +33,44 @@ jobs:
         env:
           TG_WEBHOOK_SECRET: ${{ secrets.TG_WEBHOOK_SECRET }}
           MAX_MINUTES: ${{ github.event.inputs.max_minutes || '330' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ -z "$TG_WEBHOOK_SECRET" ]; then
             echo "TG_WEBHOOK_SECRET secret is not set."
             exit 1
           fi
 
-          START_EPOCH=$(date +%s)
-          MAX_SEC=$(( MAX_MINUTES * 60 ))
+          JOB_START_EPOCH=$(date +%s)
+          HARD_WALL_SEC=$(( 345 * 60 ))
+          MAX_ACTIVE_SEC=$(( MAX_MINUTES * 60 ))
+          ACTIVE_START_EPOCH=0
           LAST_1M_MS=0
           SEEN_IDS=""
           PASS=0
 
-          echo "Starting continuous 60s instant dual scanner (5m live + 1m v18, max ${MAX_MINUTES} min)..."
+          INIT_NY_MIN=$(TZ="America/New_York" date +'%H %M' | awk '{print ($1+0)*60 + ($2+0)}')
+          INIT_NY_DOW=$(TZ="America/New_York" date +'%u')
+          echo "Runner booted: NY dow=${INIT_NY_DOW}, min=${INIT_NY_MIN}, event=${EVENT_NAME}"
+
+          # Exit immediately on weekends or if an off-peak scheduled probe ran way before 07:30 ET (no backlog)
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            if [ "$INIT_NY_DOW" -gt 5 ]; then
+              echo "Weekend in New York. Exiting cleanly."
+              exit 0
+            fi
+            if [ "$INIT_NY_MIN" -lt 450 ]; then
+              echo "Early off-peak probe (${INIT_NY_MIN}m < 07:30 ET, no cron delay). Exiting cleanly."
+              exit 0
+            fi
+          fi
+
+          echo "Starting continuous 60s instant dual scanner (5m live + 1m v18, max active ${MAX_MINUTES} min)..."
 
           while true; do
             NOW_EPOCH=$(date +%s)
-            ELAPSED=$(( NOW_EPOCH - START_EPOCH ))
-            if [ "$ELAPSED" -ge "$MAX_SEC" ]; then
-              echo "Reached max session duration (${MAX_MINUTES}m). Exiting cleanly."
+            JOB_ELAPSED=$(( NOW_EPOCH - JOB_START_EPOCH ))
+            if [ "$JOB_ELAPSED" -ge "$HARD_WALL_SEC" ]; then
+              echo "Reached safe GitHub job wall-clock limit (345m). Handing off cleanly."
               break
             fi
 
@@ -53,9 +80,19 @@ jobs:
               break
             fi
             if [ "$NY_MIN_DAY" -lt 570 ]; then
-              echo "[Pre-Market ${NY_MIN_DAY}m] Waiting for 09:30 ET..."
+              NY_CLK_PRE=$(TZ="America/New_York" date +'%H:%M:%S')
+              echo "[${NY_CLK_PRE} ET | Pre-Market ${NY_MIN_DAY}m] Waiting for 09:30 ET..."
               sleep 60
               continue
+            fi
+
+            if [ "$ACTIVE_START_EPOCH" -eq 0 ]; then
+              ACTIVE_START_EPOCH="$NOW_EPOCH"
+            fi
+            ACTIVE_ELAPSED=$(( NOW_EPOCH - ACTIVE_START_EPOCH ))
+            if [ "$ACTIVE_ELAPSED" -ge "$MAX_ACTIVE_SEC" ]; then
+              echo "Reached max active duration (${MAX_MINUTES}m). Exiting cleanly."
+              break
             fi
 
             PASS=$(( PASS + 1 ))
@@ -84,7 +121,6 @@ jobs:
               else
                 SEEN_IDS="${NEW_IDS}"
               fi
-              # Keep last 20 event IDs to keep query string compact
               SEEN_IDS=$(echo "$SEEN_IDS" | tr ',' '\n' | tail -n 20 | paste -sd ',' -)
             fi
 

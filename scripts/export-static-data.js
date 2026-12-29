@@ -85,7 +85,15 @@ async function exportAll() {
   }
   fs.writeFileSync(volProxiesPath, JSON.stringify(volProxies), 'utf-8');
 
-  // 1b. Fetch live em-week.vercel.app board (exact PWC + EM for NDX/NQ, SPX/ES, QQQ, NVDA, SMH)
+  // 1b. Copy locked weekly OptionCharts.io EM snapshots for static mode
+  const ocWeeklySrc = path.resolve(__dirname, '../server/data/optioncharts_weekly_em.json');
+  const ocWeeklyDst = path.join(OUT_DIR, 'optioncharts_weekly_em.json');
+  if (fs.existsSync(ocWeeklySrc)) {
+    fs.copyFileSync(ocWeeklySrc, ocWeeklyDst);
+    console.log('  ✓ Copied optioncharts_weekly_em.json (locked weekly OptionCharts.io EM)');
+  }
+
+  // 1c. Fetch live em-week.vercel.app board (secondary fallback)
   const emWeekPath = path.join(OUT_DIR, 'em_week.json');
   const existingEmWeek = readExistingJson(emWeekPath);
   try {

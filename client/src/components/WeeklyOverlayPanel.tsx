@@ -49,7 +49,7 @@ export const WeeklyOverlayPanel: React.FC<WeeklyOverlayPanelProps> = ({
               )}
               {weekly.em?.sourceType === 'options_chain' && (
                 <span className="badge badge-live" style={{ fontSize: 10.5 }}>
-                  Gerçek Opsiyon Zinciri
+                  OptionCharts.io (Haftalık)
                 </span>
               )}
               {weekly.isUpcoming &&

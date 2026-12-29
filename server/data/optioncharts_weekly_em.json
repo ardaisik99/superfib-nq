@@ -1,0 +1,81 @@
+{
+  "updatedAt": "2026-12-29T13:02:20.620Z",
+  "source": "https://optioncharts.io",
+  "weeks": {
+    "2026-W53": {
+      "weekKey": "2026-W53",
+      "mondayDate": "2026-12-28",
+      "fridayDate": "2027-01-01",
+      "capturedAt": "2026-12-29T13:02:20.620Z",
+      "locked": true,
+      "symbols": {
+        "^NDX": {
+          "expDate": "2026-12-31",
+          "expLabel": "Dec 31, 2026",
+          "dte": 2,
+          "expType": "weekly",
+          "emDollars": 342.75,
+          "emPct": 1.23,
+          "low": 27593.15,
+          "high": 28278.65,
+          "ivPct": 19.46
+        },
+        "^SPX": {
+          "expDate": "2026-12-31",
+          "expLabel": "Dec 31, 2026",
+          "dte": 2,
+          "expType": "weekly",
+          "emDollars": 62.57,
+          "emPct": 0.84,
+          "low": 7358.43,
+          "high": 7483.58,
+          "ivPct": 13.68
+        },
+        "QQQ": {
+          "expDate": "2026-12-31",
+          "expLabel": "Dec 31, 2026",
+          "dte": 2,
+          "expType": "weekly",
+          "emDollars": 8.52,
+          "emPct": 1.26,
+          "low": 668.78,
+          "high": 685.82,
+          "ivPct": 20.28
+        },
+        "NVDA": {
+          "expDate": "2026-12-31",
+          "expLabel": "Dec 31, 2026",
+          "dte": 2,
+          "expType": "weekly",
+          "emDollars": 4.57,
+          "emPct": 3.22,
+          "low": 137.35,
+          "high": 146.49,
+          "ivPct": 55.41
+        },
+        "TSLA": {
+          "expDate": "2026-12-31",
+          "expLabel": "Dec 31, 2026",
+          "dte": 2,
+          "expType": "weekly",
+          "emDollars": 9.36,
+          "emPct": 2.43,
+          "low": 375.98,
+          "high": 394.7,
+          "ivPct": 42.4
+        },
+        "SMH": {
+          "expDate": "2026-12-31",
+          "expLabel": "Dec 31, 2026",
+          "dte": 2,
+          "expType": "weekly",
+          "emDollars": 13.56,
+          "emPct": 3.02,
+          "low": 434.84,
+          "high": 461.96,
+          "ivPct": 50.15
+        }
+      }
+    }
+  }
+}

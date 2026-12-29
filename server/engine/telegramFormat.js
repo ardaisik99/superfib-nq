@@ -146,9 +146,13 @@ export function formatStatusSnapshot(resV13, resV18 = null) {
     ? `${resV18.latestClosedBarET} ET (${etToTrTime(resV18.latestClosedBarET)})`
     : `${resV13.latestClosedBarET} ET (${etToTrTime(resV13.latestClosedBarET)})`;
 
+  const emNote = s.emPts
+    ? ` · EM: ±<code>${fmt(s.emPts, 1)}</code> (${s.emSource || 'OptionCharts'})`
+    : '';
+
   return [
     `📊 <b>SuperFib NQ Durum</b> · 🕒 ${timeTxt}`,
-    `💵 NDX: <code>${fmt(s.ndxPrice)}</code> · PWC: <code>${fmt(s.pwc, 1)}</code> (${s.emPos >= 0 ? '+' : ''}${s.emPos} EM)`,
+    `💵 NDX: <code>${fmt(s.ndxPrice)}</code> · PWC: <code>${fmt(s.pwc, 1)}</code> (${s.emPos >= 0 ? '+' : ''}${s.emPos} EM)${emNote}`,
     ``,
     v13Block + v18Block,
   ].join('\n');

@@ -12,7 +12,7 @@ import {
   parseNum,
 } from './engine/analyzeCore.js';
 import { fetchEmWeekBoard } from './engine/emWeek.js';
-import { fetchOptionChartsExpectedMove } from './engine/optionsEm.js';
+import { fetchOptionChartsExpectedMove, loadWeeklyOptionChartsSnapshots } from './engine/optionsEm.js';
 import { computeCorrelationSnapshot } from './engine/correlation.js';
 import { runWalkForwardBacktest } from './engine/backtest.js';
 import { fetchDailySeries, fetchIntradaySeries } from './engine/yahoo.js';
@@ -94,6 +94,7 @@ app.get('/api/analyze', async (req, res) => {
       volSeries,
       emWeekData,
       optionsEmData,
+      weeklyOptionChartsSnapshots: loadWeeklyOptionChartsSnapshots(),
       query: req.query,
       now: new Date(),
     });

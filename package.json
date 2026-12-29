@@ -9,6 +9,7 @@
     "dev:client": "vite",
     "build": "vite build",
     "export-data": "node scripts/export-static-data.js",
+    "update-em": "node scripts/update-weekly-optioncharts-em.js",
     "build:pages": "node scripts/build-pages.js",
     "start": "node server/index.js",
     "test": "node --test tests/*.test.js"

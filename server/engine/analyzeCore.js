@@ -251,6 +251,7 @@ export function buildAnalyzePayload({
   volSeries = null,
   emWeekData = null,
   optionsEmData = null,
+  weeklyOptionChartsSnapshots = null,
   query = {},
   now = new Date(),
 }) {
@@ -392,6 +393,7 @@ export function buildAnalyzePayload({
     volBars: volBarsClean,
     emWeekData,
     optionsEmData,
+    weeklyOptionChartsSnapshots,
     instrument: inst,
     selectedWeekKey: query.selectedWeekKey ? String(query.selectedWeekKey) : null,
     startDate,

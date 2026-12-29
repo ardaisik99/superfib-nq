@@ -2,7 +2,7 @@ import { getInstrument } from '../server/engine/instruments.js';
 import { buildAnalyzePayload, parseBool } from '../server/engine/analyzeCore.js';
 import { fetchDailySeries, fetchIntradaySeries } from '../server/engine/yahoo.js';
 import { fetchEmWeekBoard } from '../server/engine/emWeek.js';
-import { fetchOptionChartsExpectedMove } from '../server/engine/optionsEm.js';
+import { fetchOptionChartsExpectedMove, loadWeeklyOptionChartsSnapshots } from '../server/engine/optionsEm.js';
 
 export default async function handler(req, res) {
   try {
@@ -33,6 +33,7 @@ export default async function handler(req, res) {
       volSeries,
       emWeekData,
       optionsEmData,
+      weeklyOptionChartsSnapshots: loadWeeklyOptionChartsSnapshots(),
       query,
       now: new Date(),
     });

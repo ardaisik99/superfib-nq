@@ -378,10 +378,21 @@ f_calc_hv20_em(array<float> dCs, float pwcPx) =>
             res := pwcPx * (annVol / math.sqrt(52.0)) * 0.80
     res
 
-f_compute_weekly_em(float pwcPx, float ivPx, bool useIvIdx, array<float> dCs, float manualEm) =>
+f_optioncharts_em(int dtId, float pwcPx, bool isSpotIdx) =>
+    // AUTO_OPTIONCHARTS_EM_START
+    float ocRes = na
+    if dtId >= 20261228 and dtId <= 20270101 // 2026-W53 OptionCharts ^NDX (2026-12-31)
+        ocRes := isSpotIdx ? 342.75 : pwcPx * (1.2300 / 100.0)
+    // AUTO_OPTIONCHARTS_EM_END
+    ocRes
+
+f_compute_weekly_em(float pwcPx, float ivPx, bool useIvIdx, array<float> dCs, float manualEm, int dtId, bool isSpotIdx) =>
     float outEm = 0.0
+    float ocEm  = not na(pwcPx) and pwcPx > 0.0 ? f_optioncharts_em(dtId, pwcPx, isSpotIdx) : na
     if manualEm > 0.0
         outEm := manualEm
+    else if not na(ocEm) and ocEm > 0.0
+        outEm := ocEm
     else if not na(pwcPx) and pwcPx > 0.0
         if useIvIdx and not na(ivPx) and ivPx > 5.0 and ivPx < 120.0
             outEm := pwcPx * (ivPx / 100.0) / math.sqrt(52.0) * 0.80
@@ -645,11 +656,12 @@ f_json_entry(string dirS, string motS, float entP, float slP, float tp1P, float 
         out := '{"event":"ENTRY","dir":"' + dirS + '","motor":"NQ 1m v18 ' + motS + '","ticker":"' + syminfo.ticker + '","time":"' + tmS + '","entry":' + str.tostring(entP, "0.00") + ',"sl":' + str.tostring(slP, "0.00") + ',"tp1":' + str.tostring(tp1P, "0.00") + ',"lock":' + str.tostring(lkP, "0.00") + ',"tp2":' + str.tostring(tp2P, "0.00") + ',"tp2R":' + str.tostring(tp2Rv, "0.00") + ',"riskPts":' + str.tostring(rPts, "0.00") + ',"qty":' + str.tostring(qV, "0") + ',"riskUsd":' + str.tostring(rUsd, "0") + ',"pwc":' + (na(pwcV) ? "null" : str.tostring(pwcV, "0.0")) + ',"emPos":' + str.tostring(emV, "0.00") + '}'
     out
 
-f_json_exit(string evS, string dirS, string motS, float entP, float exP, float lkP, float rNetV, float rUsd) =>
+f_json_exit(string evS, string dirS, string motS, float entP, float exP, float lkP, float rNetV, float rUsd, float tp2P = na) =>
     string out = ""
     if barstate.isrealtime
         string tmS = str.format_time(time, "HH:mm", "America/New_York")
-        out := '{"event":"' + evS + '","dir":"' + dirS + '","motor":"NQ 1m v18 ' + motS + '","ticker":"' + syminfo.ticker + '","time":"' + tmS + '","entry":' + str.tostring(entP, "0.00") + ',"exit":' + str.tostring(exP, "0.00") + ',"lock":' + str.tostring(lkP, "0.00") + ',"rNet":' + str.tostring(rNetV, "0.00") + ',"riskUsd":' + str.tostring(rUsd, "0") + '}'
+        string tp2S = na(tp2P) ? "" : ',"tp2":' + str.tostring(tp2P, "0.00")
+        out := '{"event":"' + evS + '","dir":"' + dirS + '","motor":"NQ 1m v18 ' + motS + '","ticker":"' + syminfo.ticker + '","time":"' + tmS + '","entry":' + str.tostring(entP, "0.00") + ',"exit":' + str.tostring(exP, "0.00") + ',"lock":' + str.tostring(lkP, "0.00") + tp2S + ',"rNet":' + str.tostring(rNetV, "0.00") + ',"riskUsd":' + str.tostring(rUsd, "0") + '}'
     out
 
 // ============================================================================
@@ -767,7 +779,7 @@ if newChartDay
     array.clear(sFvgBi)
 
 if not na(effPwc) and (newEmWeek or curWeeklyEm <= 0.0)
-    curWeeklyEm := f_compute_weekly_em(effPwc, effIvPrev, emUseIv, effDC, i_manualEm)
+    curWeeklyEm := f_compute_weekly_em(effPwc, effIvPrev, emUseIv, effDC, i_manualEm, nyDateId, sfSeedFam == 1)
     lastEmWeek  := sfWeekKey
 
 if inDateRange and array.size(effDH) >= 10 and (sfKeyTrig or driftTrig or array.size(zLoArr) == 0)
@@ -918,9 +930,13 @@ if strategy.position_size != 0
             string exitIdL = isPartMode ? "L_TP2" : "L_EXIT"
             string exitIdS = isPartMode ? "S_TP2" : "S_EXIT"
             if isPosL
-                strategy.exit(exitIdL, from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=f_json_exit("TP2", "LONG", actMotor, actEntry, actTP2, actLockSL, pFk * actTp1R + (1.0 - pFk) * actTp2R, actRiskU), alert_loss=f_json_exit("LOCK_EXIT", "LONG", actMotor, actEntry, actLockSL, actLockSL, pFk * actTp1R + (1.0 - pFk) * i_lockR, actRiskU))
+                if not isPartMode and barstate.isrealtime
+                    alert(f_json_exit("TP1", "LONG", actMotor, actEntry, actTP1, actLockSL, actTp1R, actRiskU, actTP2), alert.freq_once_per_bar)
+                strategy.exit(exitIdL, from_entry="LONG", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=f_json_exit("TP2", "LONG", actMotor, actEntry, actTP2, actLockSL, pFk * actTp1R + (1.0 - pFk) * actTp2R, actRiskU, actTP2), alert_loss=f_json_exit("LOCK_EXIT", "LONG", actMotor, actEntry, actLockSL, actLockSL, pFk * actTp1R + (1.0 - pFk) * i_lockR, actRiskU, actTP2))
             else
-                strategy.exit(exitIdS, from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=f_json_exit("TP2", "SHORT", actMotor, actEntry, actTP2, actLockSL, pFk * actTp1R + (1.0 - pFk) * actTp2R, actRiskU), alert_loss=f_json_exit("LOCK_EXIT", "SHORT", actMotor, actEntry, actLockSL, actLockSL, pFk * actTp1R + (1.0 - pFk) * i_lockR, actRiskU))
+                if not isPartMode and barstate.isrealtime
+                    alert(f_json_exit("TP1", "SHORT", actMotor, actEntry, actTP1, actLockSL, actTp1R, actRiskU, actTP2), alert.freq_once_per_bar)
+                strategy.exit(exitIdS, from_entry="SHORT", limit=actTP2, stop=actLockSL, comment_profit="TP2", comment_loss="Kâr Kilidi", alert_profit=f_json_exit("TP2", "SHORT", actMotor, actEntry, actTP2, actLockSL, pFk * actTp1R + (1.0 - pFk) * actTp2R, actRiskU, actTP2), alert_loss=f_json_exit("LOCK_EXIT", "SHORT", actMotor, actEntry, actLockSL, actLockSL, pFk * actTp1R + (1.0 - pFk) * i_lockR, actRiskU, actTP2))
     if not na(curTpBox)
         box.set_right(curTpBox, bar_index)
     if not na(curSlBox)
@@ -1195,9 +1211,9 @@ if sigDir != 0
         string dT   = sigDir == 1 ? "LONG" : "SHORT"
         float  pF   = usePart / 100.0
         string alEn = f_json_entry(dT, sigLbl, estEnt, slP, tp1P, lkP, tp2P, useTp2R, rDist, calcQ, rBudget, effPwc, emPosNow)
-        string alT1 = f_json_exit("TP1", dT, sigLbl, estEnt, tp1P, lkP, useTp1R, rBudget)
-        string alT2 = f_json_exit("TP2", dT, sigLbl, estEnt, tp2P, lkP, calcQ >= 2.0 ? (pF * useTp1R + (1.0 - pF) * useTp2R) : useTp2R, rBudget)
-        string alSl = f_json_exit("SL",  dT, sigLbl, estEnt, slP,  lkP, -1.0,    rBudget)
+        string alT1 = f_json_exit("TP1", dT, sigLbl, estEnt, tp1P, lkP, useTp1R, rBudget, tp2P)
+        string alT2 = f_json_exit("TP2", dT, sigLbl, estEnt, tp2P, lkP, calcQ >= 2.0 ? (pF * useTp1R + (1.0 - pF) * useTp2R) : useTp2R, rBudget, tp2P)
+        string alSl = f_json_exit("SL",  dT, sigLbl, estEnt, slP,  lkP, -1.0,    rBudget, tp2P)
         if sigDir == 1
             strategy.entry("LONG", strategy.long, qty=calcQ, comment="LONG " + sigLbl, alert_message=alEn)
             if calcQ >= 2.0 and usePart > 0.0
@@ -1243,7 +1259,7 @@ bool  isWkPrev = barstate.islast and i_previewNext and not na(wPack) and not na(
 if isWkPrev
     dispPwc := wPack.curC
 float dispIv = isWkPrev and not na(ivWeekCur) and ivWeekCur > 5.0 ? ivWeekCur : effIvPrev
-float dispEm = isWkPrev ? f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm) : (curWeeklyEm > 0.0 ? curWeeklyEm : f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm))
+float dispEm = isWkPrev ? f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm, nyDateId, sfSeedFam == 1) : (curWeeklyEm > 0.0 ? curWeeklyEm : f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm, nyDateId, sfSeedFam == 1))
 
 if not i_ultraFast and barstate.islast and bar_index != drawBar
     drawBar := bar_index
