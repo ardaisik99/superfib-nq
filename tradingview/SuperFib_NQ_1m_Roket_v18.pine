@@ -383,7 +383,7 @@ f_optioncharts_em(int dtId, float pwcPx, bool isSpotIdx) =>
     // AUTO_OPTIONCHARTS_EM_START
     float ocRes = na
     if dtId >= 20261228 and dtId <= 20270101 // 2026-W53 OptionCharts ^NDX (2026-12-31)
-        ocRes := isSpotIdx ? 342.75 : pwcPx * (1.2300 / 100.0)
+        ocRes := isSpotIdx ? 477.19 : pwcPx * (1.7040 / 100.0)
     // AUTO_OPTIONCHARTS_EM_END
     ocRes
 

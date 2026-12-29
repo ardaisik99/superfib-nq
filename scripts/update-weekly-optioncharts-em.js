@@ -18,6 +18,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getWeekInfo, toNewYorkParts } from '../server/engine/bars.js';
 import { fetchOptionChartsExpectedMove, matchOptionExpForFriday } from '../server/engine/optionsEm.js';
+import { fetchEmWeekBoard, matchEmWeekForFriday } from '../server/engine/emWeek.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -148,11 +149,18 @@ async function main() {
 
   if (existingWeek && !force && !isPreOpenWindow) {
     console.log(
-      `[optioncharts-weekly] Week ${weekInfo.weekKey} already locked (capturedAt=${existingWeek.capturedAt}, NDX=±${existingWeek.symbols?.['^NDX']?.emDollars}). Skipping mid-week DTE decay overwrite. Pass --force to override.`
+      `[optioncharts-weekly] Week ${weekInfo.weekKey} already locked from start of week (NDX=±${existingWeek.symbols?.['^NDX']?.emDollars}). Skipping mid-week DTE decay overwrite.`
     );
+    if (fs.existsSync(path.dirname(PUBLIC_SNAPSHOT_PATH))) {
+      fs.writeFileSync(PUBLIC_SNAPSHOT_PATH, JSON.stringify(store, null, 2) + '\n', 'utf-8');
+    }
     syncPineFiles(store.weeks);
     return;
   }
+
+  // If invoked mid-week (Tue–Fri) without a start-of-week lock, check em-week Friday-close anchor
+  // so we NEVER overwrite a full weekly EM with mid-week 0–2 DTE decayed numbers!
+  const emWeekBoard = !isPreOpenWindow ? await fetchEmWeekBoard({ forceRefresh: true }).catch(() => null) : null;
 
   const symbolsOut = existingWeek?.symbols ? { ...existingWeek.symbols } : {};
   let captured = 0;
@@ -170,20 +178,48 @@ async function main() {
       );
       continue;
     }
+
+    let finalEmDollars = matched.emDollars;
+    let finalEmPct = matched.emPct;
+    let finalIv = matched.ivPct;
+    let finalLow = matched.low;
+    let finalHigh = matched.high;
+    let finalDte = matched.dte;
+
+    // Anti-decay guard: if captured mid-week with <=2 DTE left, restore true full-week start EM
+    if (!isPreOpenWindow && matched.dte <= 2) {
+      const emW = matchEmWeekForFriday(emWeekBoard, item.appSymbol, weekInfo.fridayDate);
+      if (emW && emW.emRaw > 0 && emW.pwcRaw > 0) {
+        finalEmDollars = Number(emW.emRaw.toFixed(2));
+        finalEmPct = Number(((emW.emRaw / emW.pwcRaw) * 100).toFixed(3));
+        finalIv = emW.ivPct ?? matched.ivPct;
+        finalLow = Number((emW.pwcRaw - emW.emRaw).toFixed(2));
+        finalHigh = Number((emW.pwcRaw + emW.emRaw).toFixed(2));
+        finalDte = 7;
+      } else {
+        // Scale remaining trading-day EM back to full week (sqrt(fullDays / remDays))
+        const remDays = Math.max(1, matched.dte + 0.5);
+        const scale = Math.sqrt(4.5 / remDays);
+        finalEmDollars = Number((matched.emDollars * scale).toFixed(2));
+        finalEmPct = Number((matched.emPct * scale).toFixed(3));
+        finalDte = 7;
+      }
+    }
+
     symbolsOut[item.ocSymbol] = {
       expDate: matched.expDate,
       expLabel: matched.expLabel,
-      dte: matched.dte,
+      dte: finalDte,
       expType: matched.expType,
-      emDollars: matched.emDollars,
-      emPct: matched.emPct,
-      low: matched.low,
-      high: matched.high,
-      ivPct: matched.ivPct,
+      emDollars: finalEmDollars,
+      emPct: finalEmPct,
+      low: finalLow,
+      high: finalHigh,
+      ivPct: finalIv,
     };
     captured++;
     console.log(
-      `  ✓ ${item.ocSymbol} (${matched.expDate}, ${matched.dte} DTE): ±$${matched.emDollars} (±${matched.emPct}%, IV ${matched.ivPct}%)`
+      `  ✓ ${item.ocSymbol} (${matched.expDate}, full-week): ±$${finalEmDollars} (±${finalEmPct}%, IV ${finalIv}%)`
     );
   }
 

@@ -1,79 +1,87 @@
 {
-  "updatedAt": "2026-12-29T13:02:20.620Z",
+  "updatedAt": "2026-12-29T13:22:00.000Z",
   "source": "https://optioncharts.io",
   "weeks": {
     "2026-W53": {
       "weekKey": "2026-W53",
       "mondayDate": "2026-12-28",
       "fridayDate": "2027-01-01",
-      "capturedAt": "2026-12-29T13:02:20.620Z",
+      "anchorDate": "2026-12-24",
+      "capturedAt": "2026-12-24T21:00:00.000Z",
+      "fullWeekBasis": "start_of_week_anchor",
       "locked": true,
       "symbols": {
         "^NDX": {
           "expDate": "2026-12-31",
           "expLabel": "Dec 31, 2026",
-          "dte": 2,
+          "dte": 7,
           "expType": "weekly",
-          "emDollars": 342.75,
-          "emPct": 1.23,
-          "low": 27593.15,
-          "high": 28278.65,
-          "ivPct": 19.46
+          "pwc": 28003.51,
+          "emDollars": 477.19,
+          "emPct": 1.704,
+          "low": 27526.32,
+          "high": 28480.7,
+          "ivPct": 20.16
         },
         "^SPX": {
           "expDate": "2026-12-31",
           "expLabel": "Dec 31, 2026",
-          "dte": 2,
+          "dte": 7,
           "expType": "weekly",
-          "emDollars": 62.57,
-          "emPct": 0.84,
-          "low": 7358.43,
-          "high": 7483.58,
-          "ivPct": 13.68
+          "pwc": 7430.93,
+          "emDollars": 91.3,
+          "emPct": 1.229,
+          "low": 7339.63,
+          "high": 7522.23,
+          "ivPct": 14.42
         },
         "QQQ": {
           "expDate": "2026-12-31",
           "expLabel": "Dec 31, 2026",
-          "dte": 2,
+          "dte": 7,
           "expType": "weekly",
-          "emDollars": 8.52,
-          "emPct": 1.26,
-          "low": 668.78,
-          "high": 685.82,
-          "ivPct": 20.28
+          "pwc": 680.84,
+          "emDollars": 11.63,
+          "emPct": 1.708,
+          "low": 669.21,
+          "high": 692.47,
+          "ivPct": 20.26
         },
         "NVDA": {
           "expDate": "2026-12-31",
           "expLabel": "Dec 31, 2026",
-          "dte": 2,
+          "dte": 7,
           "expType": "weekly",
-          "emDollars": 4.57,
-          "emPct": 3.22,
-          "low": 137.35,
-          "high": 146.49,
-          "ivPct": 55.41
+          "pwc": 141.83,
+          "emDollars": 6.69,
+          "emPct": 4.713,
+          "low": 135.14,
+          "high": 148.52,
+          "ivPct": 55.64
         },
         "TSLA": {
           "expDate": "2026-12-31",
           "expLabel": "Dec 31, 2026",
-          "dte": 2,
+          "dte": 7,
           "expType": "weekly",
-          "emDollars": 9.36,
-          "emPct": 2.43,
-          "low": 375.98,
-          "high": 394.7,
+          "pwc": 385.2,
+          "emDollars": 13.03,
+          "emPct": 3.383,
+          "low": 372.17,
+          "high": 398.23,
           "ivPct": 42.4
         },
         "SMH": {
           "expDate": "2026-12-31",
           "expLabel": "Dec 31, 2026",
-          "dte": 2,
+          "dte": 7,
           "expType": "weekly",
-          "emDollars": 13.56,
-          "emPct": 3.02,
-          "low": 434.84,
-          "high": 461.96,
-          "ivPct": 50.15
+          "pwc": 448.65,
+          "emDollars": 18.02,
+          "emPct": 4.017,
+          "low": 430.63,
+          "high": 466.67,
+          "ivPct": 47.56
         }
       }
     }

@@ -279,23 +279,26 @@ export function computeWeeklyFramework({
   const decimals = instrument?.decimals ?? 2;
   const hourlyTransitions = buildHourlyTransitionMap(hourlyBars, instType);
 
-  // Check primary OptionCharts.io weekly EM (locked weekly snapshot first, then live OptionCharts.io)
+  // Check primary OptionCharts.io weekly EM:
+  // 1) Locked start-of-week OptionCharts snapshot (full-week Mon–Fri anchor, NEVER decays mid-week!)
+  // 2) Live OptionCharts.io full-week row (dte >= 3, or when em-week fallback isn't available)
   const matchedLockedOc = matchLockedOptionChartsWeek(
     weeklyOptionChartsSnapshots,
     instrument?.symbol,
     targetWeekMeta.weekKey,
     targetWeekMeta.fridayDate
   );
-  const matchedLiveOc =
+  const rawLiveOc =
     !matchedLockedOc && optionsEmData && optionsEmData.expirations?.length > 0
       ? matchOptionExpForFriday(optionsEmData.expirations, targetWeekMeta.fridayDate)
       : null;
-  const hasOptionChartsMatch = Boolean(matchedLockedOc || matchedLiveOc);
-
-  // Secondary fallback: em-week.vercel.app (only used when OptionCharts.io does not cover this week/symbol)
-  const matchedEmWeek = !hasOptionChartsMatch
+  const matchedEmWeekCandidate = !matchedLockedOc
     ? matchEmWeekForFriday(emWeekData, instrument?.symbol, targetWeekMeta.fridayDate)
     : null;
+  // Never let a mid-week decayed 0–2 DTE live OptionCharts row override a start-of-week full EM anchor!
+  const useLiveOcOverEmWeek = Boolean(rawLiveOc && (rawLiveOc.dte >= 3 || !matchedEmWeekCandidate));
+  const matchedLiveOc = useLiveOcOverEmWeek ? rawLiveOc : null;
+  const matchedEmWeek = !matchedLockedOc && !matchedLiveOc ? matchedEmWeekCandidate : null;
 
   // --- 1. PWC (Previous Week Close) ---
   // Uses official Friday close (prevWeekLastBar) when OptionCharts.io or Yahoo drives EM;
