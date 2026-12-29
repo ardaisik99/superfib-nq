@@ -25,7 +25,7 @@ int    i_maxRank     = input.int(24, "Taranacak En Güçlü Bölge (Top N)", min
 float  i_tolPct      = input.float(0.15, "Bölge Genişliği / Kernel (%)", minval=0.08, maxval=0.30, step=0.01, group=G_SF)
 float  i_bandPct     = input.float(10.0, "Hesaplama Bandı (±%)", minval=5.0, maxval=15.0, step=1.0, group=G_SF)
 bool   i_previewNext = input.bool(true, "Kapanış Sonrası Yeni Gün/Hafta Kutularını Göster", group=G_SF)
-float  i_manualEm    = input.float(0.0, "Manuel Haftalık EM Puanı (0 = Otomatik CBOE:VXN)", minval=0.0, step=1.0, group=G_SF, tooltip="0 bırakıldığında CBOE:VXN ile sıfır look-ahead haftalık EM hesaplar.")
+float  i_manualEm    = input.float(0.0, "Manuel Haftalık EM Puanı (OptionCharts — 0 = Otomatik)", minval=0.0, step=1.0, group=G_SF, tooltip="0 bırakıldığında güncel hafta OptionCharts EM + geçmiş haftalar CBOE:VXN kullanır. Pazartesi OptionCharts değerini buraya yazarak kod değiştirmeden %100 güncel tutabilirsin.")
 float  i_minEmDist   = input.float(0.08, "SuperFib PWC Testere Kalkanı: Min EM Uzaklığı", minval=0.0, maxval=0.50, step=0.02, group=G_SF)
 bool   i_emWallCap   = input.bool(true, "±1.0 EM Duvarı Akıllı TP2 Kısaltması", group=G_SF, tooltip="TP2 hedefi ±1.0 EM duvarının arkasında kalıyorsa TP2'yi duvarın hemen önüne (%96) çekerek kârı duvara çarpmadan cebe alır.")
 bool   i_useEmDigest = input.bool(true, "1.0–1.5 EM Sindirme Bandı Koruması (Skor >= 5.0)", group=G_SF)
@@ -87,7 +87,7 @@ bool   i_drawHistZ   = input.bool(true, "Geçmiş İşlem Sarı Bölgelerini Çi
 int    i_drawMaxZ    = input.int(12, "Gösterilecek Sarı Bölge Sayısı (Top N)", minval=4, maxval=24, step=2, group=G_VIS)
 float  i_visBandPct  = input.float(10.0, "Görünür Mesafe Bandı (±%)", minval=2.0, maxval=15.0, step=0.5, group=G_VIS)
 bool   i_drawPwc     = input.bool(true, "Haftalık PWC Çizgisini Göster", group=G_VIS)
-bool   i_drawEm      = input.bool(true, "Haftalık EM Çizgilerini Göster (±0.5 / ±1.0 / ±1.5 EM)", group=G_VIS)
+bool   i_drawEm      = input.bool(false, "Haftalık EM Çizgilerini Göster (Arka Planda İşlemlerde Hep Aktif)", group=G_VIS)
 bool   i_drawSLTP    = input.bool(true, "İşlem Yeşil/Kırmızı SL-TP Kutularını Çiz", group=G_VIS)
 bool   i_showHud     = input.bool(true, "Sağ Üst Canlı Fon & Performans Paneli", group=G_VIS)
 
