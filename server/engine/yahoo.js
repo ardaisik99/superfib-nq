@@ -328,8 +328,13 @@ export async function fetchDailySeries(symbol, instrumentType = 'FUTURE', { forc
  * Fetch intraday series (1h or 5m, last 60 days — Yahoo's free window).
  * Gracefully falls back to disk cache or empty array (NEVER fake bars).
  */
-export async function fetchIntradaySeries(symbol, interval = '1h', range = '60d', { forceRefresh = false } = {}) {
-  const key = `intraday_${symbol}_${interval}_${range}`;
+export async function fetchIntradaySeries(
+  symbol,
+  interval = '1h',
+  range = '60d',
+  { forceRefresh = false, includePrePost = false } = {}
+) {
+  const key = `intraday_${symbol}_${interval}_${range}${includePrePost ? '_ext' : ''}`;
   const mem = MEM_CACHE.get(key);
   if (!forceRefresh && mem && Date.now() - mem.ts < MEM_TTL_MS) {
     return mem.data;
@@ -339,7 +344,7 @@ export async function fetchIntradaySeries(symbol, interval = '1h', range = '60d'
     const result = await fetchYahooRaw(symbol, {
       interval,
       range,
-      includePrePost: 'false',
+      includePrePost: includePrePost ? 'true' : 'false',
     });
     const parsed = parseIntradayResult(result);
     const payload = {

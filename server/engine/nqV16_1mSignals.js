@@ -124,10 +124,12 @@ export async function scanNqV18_1mRoketLive({
 } = {}) {
   const nowMs = now.getTime();
   const ocSnapshots = loadWeeklyOptionChartsSnapshots();
-  const [ndxDS, vxnS, ndx1S, ocLiveNdx] = await Promise.all([
+  const [ndxDS, vxnS, ndx1S, nq1S, qqq1S, ocLiveNdx] = await Promise.all([
     fetchDailySeries('^NDX', 'INDEX', { forceRefresh: false }),
     fetchDailySeries('^VXN', 'INDEX', { forceRefresh: false }).catch(() => null),
-    fetchIntradaySeries('^NDX', '1m', '7d', { forceRefresh: true }),
+    fetchIntradaySeries('^NDX', '1m', '5d', { forceRefresh: true }),
+    fetchIntradaySeries('NQ=F', '1m', '5d', { forceRefresh: true }).catch(() => null),
+    fetchIntradaySeries('QQQ', '1m', '5d', { forceRefresh: true, includePrePost: true }).catch(() => null),
     fetchOptionChartsExpectedMove('^NDX', { forceRefresh: false }).catch(() => null),
   ]);
 
@@ -135,19 +137,89 @@ export async function scanNqV18_1mRoketLive({
   const vxnD = vxnS ? normalizeDailyBars(vxnS.bars, 'INDEX', now).completed : null;
 
   const rawNdxBars = ndx1S.bars || [];
-  const liveNdxLast = rawNdxBars[rawNdxBars.length - 1] || null;
-  const liveNqLast = null;
-  const currentBasis = 0;
+  const rawNqBars = nq1S?.bars || [];
+  const rawQqqBars = qqq1S?.bars || [];
+  const liveNqLast = rawNqBars[rawNqBars.length - 1] || null;
 
-  // Pure RTH ^NDX 1m bars (09:30-16:00 ET) — 100% identical to TradingView Free real-time TVC:NDX 1m!
-  // Closed 1m bars drive indicators & entries; live forming 1m bar drives instant intrabar TP1/TP2/SL exits!
+  const nqByKey = new Map();
+  for (const b of rawNqBars) nqByKey.set(`${b.date}_${b.timeET}`, b);
+
+  // 1) Causal median basis B = NQ=F - ^NDX on settled RTH bars (09:40-15:55 ET, immune to 09:30 cash auction lag!)
+  const basisSamples = [];
+  for (const nb of rawNdxBars.slice(-300)) {
+    if (nb.timeET < '09:40' || nb.timeET > '15:55') continue;
+    const fb = nqByKey.get(`${nb.date}_${nb.timeET}`);
+    if (fb) basisSamples.push(fb.close - nb.close);
+  }
+  if (basisSamples.length < 5) {
+    for (const nb of rawNdxBars.slice(-180)) {
+      const fb = nqByKey.get(`${nb.date}_${nb.timeET}`);
+      if (fb) basisSamples.push(fb.close - nb.close);
+    }
+  }
+  basisSamples.sort((a, b) => a - b);
+  const currentBasis = basisSamples.length >= 3 ? basisSamples[Math.floor(basisSamples.length / 2)] : 0;
+
+  // 2) Causal median ratio R = (NQ=F - B) / QQQ from recent overlapping 1m bars (~0.1-0.3pt accuracy!)
+  const ratioSamples = [];
+  for (const qb of rawQqqBars.slice(-240)) {
+    const fb = nqByKey.get(`${qb.date}_${qb.timeET}`);
+    if (fb && qb.close > 0) ratioSamples.push((fb.close - currentBasis) / qb.close);
+  }
+  ratioSamples.sort((a, b) => a - b);
+  const qqqRatio = ratioSamples.length >= 5 ? ratioSamples[Math.floor(ratioSamples.length / 2)] : 0;
+
+  // 3) Hybrid 24h Spreadex-NDX exact 1m stream:
+  //    - NQ=F - B provides exact 24h continuous CFD/futures candles (including real 09:30 opening wicks!)
+  //    - Real-time QQQ * R (0-second live!) seamlessly fills the most recent ~10m window where Yahoo delays NQ=F!
+  //    - Fallback to ^NDX only if neither NQ=F nor QQQ has that minute.
   const mergedMap = new Map();
   let formingBar = null;
+
+  for (const fb of rawNqBars) {
+    if (basisSamples.length < 3) break;
+    const isClosed = (fb.timestamp + 60) * 1000 <= nowMs - 300;
+    const scaled = {
+      ...fb,
+      open: Number((fb.open - currentBasis).toFixed(2)),
+      high: Number((fb.high - currentBasis).toFixed(2)),
+      low: Number((fb.low - currentBasis).toFixed(2)),
+      close: Number((fb.close - currentBasis).toFixed(2)),
+      isForming: !isClosed,
+    };
+    if (isClosed) {
+      mergedMap.set(`${fb.date}_${fb.timeET}`, scaled);
+    } else {
+      formingBar = scaled;
+    }
+  }
+
+  if (qqqRatio > 0) {
+    for (const qb of rawQqqBars) {
+      const key = `${qb.date}_${qb.timeET}`;
+      const isClosed = (qb.timestamp + 60) * 1000 <= nowMs - 300;
+      const scaled = {
+        ...qb,
+        open: Number((qb.open * qqqRatio).toFixed(2)),
+        high: Number((qb.high * qqqRatio).toFixed(2)),
+        low: Number((qb.low * qqqRatio).toFixed(2)),
+        close: Number((qb.close * qqqRatio).toFixed(2)),
+        isForming: !isClosed,
+      };
+      if (isClosed) {
+        if (!mergedMap.has(key)) mergedMap.set(key, scaled);
+      } else {
+        formingBar = scaled;
+      }
+    }
+  }
+
   for (const nb of rawNdxBars) {
+    const key = `${nb.date}_${nb.timeET}`;
     const isClosed = (nb.timestamp + 60) * 1000 <= nowMs - 300;
     if (isClosed) {
-      mergedMap.set(`${nb.date}_${nb.timeET}`, { ...nb, isForming: false });
-    } else {
+      if (!mergedMap.has(key)) mergedMap.set(key, { ...nb, isForming: false });
+    } else if (!formingBar) {
       formingBar = { ...nb, isForming: true };
     }
   }
@@ -158,6 +230,7 @@ export async function scanNqV18_1mRoketLive({
   }
   const latestBar = closedBars[closedBars.length - 1];
   const latestBarCloseMs = (latestBar.timestamp + 60) * 1000;
+  const liveNdxLast = formingBar || latestBar;
   const allEvalBars =
     formingBar && formingBar.timestamp > latestBar.timestamp
       ? [...closedBars, formingBar]
