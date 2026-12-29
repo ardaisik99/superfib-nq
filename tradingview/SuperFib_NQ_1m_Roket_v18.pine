@@ -228,6 +228,7 @@ BarPack dPack = request.security(sfSourceSym, "D", f_collect_htf(75,  2023), gap
 BarPack wPack = request.security(sfSourceSym, "W", f_collect_htf(170, 2021), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
 BarPack mPack = request.security(sfSourceSym, "M", f_collect_htf(80,  2018), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
 [ivWeekPrev, ivWeekCur] = request.security(emVolSym, "W", [close[1], close], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+[chartWPrev, chartWCur] = request.security(syminfo.tickerid, "W", [close[1], close], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
 
 bool rawPriceOk = not na(dPack) and not na(dPack.refClose) and dPack.refClose > 0.0 and math.abs(close - dPack.refClose) / math.max(close, 1.0) <= 0.08
 
@@ -347,10 +348,13 @@ if na(lastMergeDay) or sfDayKey != lastMergeDay or array.size(effDH) == 0
     seedAdx14 := cAdx
 
 bool  dPackFull  = rawPriceOk and not na(dPack.adxPrev) and array.size(dPack.hs) >= 60
-float effPwc     = (rawPriceOk and not na(wPack) and not na(wPack.refClose)) ? wPack.refClose : (array.size(effWC) > 0 ? array.get(effWC, 0) : na)
+float rawIdxPwc  = (rawPriceOk and not na(wPack) and not na(wPack.refClose)) ? wPack.refClose : (array.size(effWC) > 0 ? array.get(effWC, 0) : na)
+float cfdBasis   = (sfSourceSym != syminfo.tickerid and not na(chartWPrev) and not na(rawIdxPwc) and math.abs(chartWPrev - rawIdxPwc) <= 1500.0) ? (chartWPrev - rawIdxPwc) : 0.0
+float effPwc     = not na(rawIdxPwc) ? rawIdxPwc + cfdBasis : na
 float dayAnchor  = (rawPriceOk and not na(dPack.refClose)) ? dPack.refClose : (array.size(effDC) > 0 ? array.get(effDC, 0) : na)
 int   effRefTime = (rawPriceOk and not na(dPack.refTime))  ? dPack.refTime  : (array.size(effDT) > 0 ? array.get(effDT, 0) : time)
-float dEma20Prev = dPackFull ? dPack.ema20Prev : seedEma20
+float rawDEma20  = dPackFull ? dPack.ema20Prev : seedEma20
+float dEma20Prev = not na(rawDEma20) ? rawDEma20 + cfdBasis : na
 float dAdx14Prev = dPackFull ? dPack.adxPrev   : seedAdx14
 float effIvPrev  = (not na(ivWeekPrev) and ivWeekPrev > 5.0) ? ivWeekPrev : seedIvPrev
 
@@ -540,7 +544,7 @@ f_fuse_em_fib_zones(array<float> outLo, array<float> outHi, array<float> outSc, 
             array.set(outRk, zi, zi + 1)
     true
 
-f_build_zones_from_arrays(array<float> dH, array<float> dL, array<int> dT, array<float> wH, array<float> wL, array<int> wT, array<float> mH, array<float> mL, array<int> mT, float anchorPx, int anchorMs, float tickSz, float tolPct, float bandPct, bool doFuse, float pwcPx, float emPx, float fuseW, array<float> outLo, array<float> outHi, array<float> outSc, array<int> outRk, array<string> outTf, array<bool> outEmF) =>
+f_build_zones_from_arrays(array<float> dH, array<float> dL, array<int> dT, array<float> wH, array<float> wL, array<int> wT, array<float> mH, array<float> mL, array<int> mT, float anchorPx, int anchorMs, float tickSz, float tolPct, float bandPct, bool doFuse, float idxPwcPx, float emPx, float fuseW, float basisOff, array<float> outLo, array<float> outHi, array<float> outSc, array<int> outRk, array<string> outTf, array<bool> outEmF) =>
     array.clear(outLo)
     array.clear(outHi)
     array.clear(outSc)
@@ -613,7 +617,13 @@ f_build_zones_from_arrays(array<float> dH, array<float> dL, array<int> dT, array
                     if rkNum >= 28
                         break
         if doFuse
-            f_fuse_em_fib_zones(outLo, outHi, outSc, outRk, outTf, outEmF, pwcPx, emPx, fuseW, safeTick)
+            f_fuse_em_fib_zones(outLo, outHi, outSc, outRk, outTf, outEmF, idxPwcPx, emPx, fuseW, safeTick)
+        if math.abs(basisOff) >= 0.05
+            int zTot = array.size(outLo)
+            if zTot > 0
+                for zi = 0 to zTot - 1
+                    array.set(outLo, zi, array.get(outLo, zi) + basisOff)
+                    array.set(outHi, zi, array.get(outHi, zi) + basisOff)
     true
 
 f_update_fvgs(array<float> bLo, array<float> bHi, array<int> bBi, array<float> sLo, array<float> sHi, array<int> sBi, float atrV, int maxAge) =>
@@ -784,10 +794,10 @@ if not na(effPwc) and (newEmWeek or curWeeklyEm <= 0.0)
     lastEmWeek  := sfWeekKey
 
 if inDateRange and array.size(effDH) >= 10 and (sfKeyTrig or driftTrig or array.size(zLoArr) == 0)
-    float useAnc = driftTrig and not sfKeyTrig ? close : (not na(dayAnchor) and dayAnchor > 0.0 ? dayAnchor : close)
-    f_build_zones_from_arrays(effDH, effDL, effDT, effWH, effWL, effWT, effMH, effML, effMT, useAnc, effRefTime, sfTickSize, i_tolPct, i_bandPct, i_useEmFusion, effPwc, curWeeklyEm, i_emFuseW, zLoArr, zHiArr, zScArr, zRkArr, zTfArr, zEmFArr)
+    float useAnc = driftTrig and not sfKeyTrig ? (close - cfdBasis) : (not na(dayAnchor) and dayAnchor > 0.0 ? dayAnchor : (close - cfdBasis))
+    f_build_zones_from_arrays(effDH, effDL, effDT, effWH, effWL, effWT, effMH, effML, effMT, useAnc, effRefTime, sfTickSize, i_tolPct, i_bandPct, i_useEmFusion, nz(rawIdxPwc, effPwc), curWeeklyEm, i_emFuseW, cfdBasis, zLoArr, zHiArr, zScArr, zRkArr, zTfArr, zEmFArr)
     lastSfKey   := sfRecalcKey
-    calcAnc     := useAnc
+    calcAnc     := useAnc + cfdBasis
     pendLActive := false
     pendSActive := false
 
@@ -1258,7 +1268,7 @@ var int          drawBar = -1
 float dispPwc  = effPwc
 bool  isWkPrev = barstate.islast and i_previewNext and not na(wPack) and not na(wPack.curCloseT) and timenow >= wPack.curCloseT
 if isWkPrev
-    dispPwc := wPack.curC
+    dispPwc := not na(chartWCur) ? chartWCur : wPack.curC + cfdBasis
 float dispIv = isWkPrev and not na(ivWeekCur) and ivWeekCur > 5.0 ? ivWeekCur : effIvPrev
 float dispEm = isWkPrev ? f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm, nyDateId, sfSeedFam == 1) : (curWeeklyEm > 0.0 ? curWeeklyEm : f_compute_weekly_em(dispPwc, dispIv, emUseIv, effDC, i_manualEm, nyDateId, sfSeedFam == 1))
 
